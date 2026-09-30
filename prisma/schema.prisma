@@ -1,0 +1,560 @@
+// Grox Supermarket — LOCAL DEV SCHEMA (SQLite)
+// Used for local development & demo. When you (the user) provide your MongoDB Atlas
+// connection string, swap this for schema.mongodb.prisma (already saved) and run:
+//   bun run db:push
+//
+// Architecture: Single Source of Truth for live balances + append-only audit ledgers
+//
+// LIVE BALANCES (authoritative, updated atomically with transactions):
+//   - Stock.quantity            (per-product live stock level)
+//   - Customer.currentBalance   (per-customer outstanding credit)
+//   - Supplier.currentBalance   (per-supplier payable balance)
+//
+// APPEND-ONLY AUDIT LOGS (never updated, never deleted — reconcile FROM the live docs):
+//   - LedgerEntry          (stock-in / stock-out / sale / return / adjustment)
+//   - CustomerLedgerEntry  (sale / payment / return / adjustment / opening)
+//   - SupplierLedgerEntry  (purchase / payment / adjustment / opening)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// AUTHENTICATION & AUTHORIZATION
+// ============================================================
+
+model User {
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  username            String    @unique
+  passwordHash        String
+  role                String    @default("CASHIER")
+  status              String    @default("ACTIVE")
+  forcePasswordChange Boolean   @default(false)
+  lastLogin           DateTime?
+  // HR fields
+  fullName            String?
+  phone               String?
+  department          String?
+  designation         String?
+  hireDate            DateTime?
+  basicSalary         Float     @default(0)
+  allowances          Float     @default(0)
+  deductions          Float     @default(0)
+  bankName            String?
+  bankAccount         String?
+  nextOfKin           String?
+  nextOfKinPhone      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  permissions String   // JSON string of permission keys
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// CATALOGUE
+// ============================================================
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Product {
+  id               String    @id @default(cuid())
+  name             String
+  sku              String    @unique
+  barcode          String?
+  categoryId       String?
+  costPrice        Float     @default(0)
+  markup           Float     @default(0)
+  sellingPrice     Float     @default(0)
+  wholesalePrice   Float     @default(0)
+  wholesalePackSize Int      @default(1)
+  image            String?
+  minQty           Int       @default(0)
+  maxQty           Int       @default(0)
+  expiryDate       DateTime?
+  description      String?
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  stockMovements  StockMovement[] 
+
+  @@index([categoryId])
+  @@index([name])
+}
+
+model Discount {
+  id        String   @id @default(cuid())
+  productId String
+  percent   Float
+  startDate DateTime
+  endDate   DateTime?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+// ============================================================
+// INVENTORY — Single Source of Truth for live balances
+// ============================================================
+
+model Stock {
+  id             String   @id @default(cuid())
+  productId      String   @unique // one stock row per product — single source of truth
+  productName    String
+  sku            String
+  supplierId     String?
+  quantity       Int      @default(0)
+  stockBalance   Int      @default(0)
+  costPrice      Float    @default(0)
+  sellingPrice   Float    @default(0)
+  wholesalePrice Float    @default(0)
+  location       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([sku])
+  @@index([supplierId])
+}
+
+// Append-only audit log for ALL stock movements.
+model LedgerEntry {
+  id              String   @id @default(cuid())
+  productId       String
+  productName     String
+  sku             String
+  supplierId      String?
+  type            String   // STOCK_IN | STOCK_OUT | SALE | RETURN | ADJUSTMENT | STOCK_UPDATE | STOCK_DELETED
+  quantityIn      Int      @default(0)
+  quantityOut     Int      @default(0)
+  balanceAfter    Int      @default(0)
+  costPrice       Float    @default(0)
+  sellingPrice    Float    @default(0)
+  referenceType   String
+  referenceId     String?
+  referenceNumber String?
+  note            String?
+  recordedBy      String?
+  recordedByName  String?
+  createdAt       DateTime @default(now())
+
+  @@index([productId])
+  @@index([sku])
+  @@index([supplierId])
+  @@index([type])
+  @@index([referenceType])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SALES
+// ============================================================
+
+model Sale {
+  id             String   @id @default(cuid())
+  invoiceNumber  String   @unique
+  items          String   // JSON-encoded SaleItem[]
+  subtotal       Float    @default(0)
+  discount       Float    @default(0)
+  total          Float    @default(0)
+  paymentMode    String   // CASH | MOBILE_MONEY | BANK_TRANSFER | POS | CREDIT | CARD | STORE_CREDIT
+  customerId     String?
+  customerName   String?
+  cashierId      String?
+  cashierName    String?
+  status         String   @default("COMPLETED")
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([customerId])
+  @@index([cashierId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SalesReturn {
+  id             String   @id @default(cuid())
+  saleId         String
+  invoiceNumber  String
+  items          String   // JSON-encoded ReturnItem[]
+  totalRefund    Float    @default(0)
+  refundMethod   String
+  processedById  String?
+  processedByName String?
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([saleId])
+  @@index([invoiceNumber])
+  @@index([createdAt])
+}
+
+// ============================================================
+// CUSTOMERS
+// ============================================================
+
+model Customer {
+  id              String   @id @default(cuid())
+  name            String
+  phone           String   @unique
+  email           String?
+  address         String?
+  openingBalance  Float    @default(0)
+  currentBalance  Float    @default(0)   // LIVE balance — authoritative
+  creditLimit     Float    @default(0)
+  loyaltyPoints   Int      @default(0)
+  tier            String   @default("Bronze")
+  isActive        Boolean  @default(true)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model CustomerLedgerEntry {
+  id             String   @id @default(cuid())
+  customerId     String
+  customerName   String
+  type           String   // OPENING | SALE | PAYMENT | RETURN | ADJUSTMENT | CREDIT_NOTE
+  description    String?
+  reference      String?
+  referenceId   String?
+  debit          Float    @default(0)
+  credit         Float    @default(0)
+  balanceAfter   Float    @default(0)
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([customerId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SUPPLIERS & PURCHASES
+// ============================================================
+
+model Supplier {
+  id              String   @id @default(cuid())
+  name            String   @unique
+  email           String?
+  phone           String?
+  address         String?
+  openingBalance  Float    @default(0)
+  currentBalance  Float    @default(0)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model SupplierLedgerEntry {
+  id             String   @id @default(cuid())
+  supplierId     String
+  supplierName   String
+  type           String   // OPENING | PURCHASE | PAYMENT | ADJUSTMENT
+  description    String?
+  reference      String?
+  referenceId    String?
+  debit          Float    @default(0)
+  credit         Float    @default(0)
+  balanceAfter   Float    @default(0)
+  recordedById   String?
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([supplierId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model Purchase {
+  id           String   @id @default(cuid())
+  reference    String   @unique
+  supplierId   String
+  supplierName String
+  items        String   // JSON-encoded PurchaseItem[]
+  total        Float    @default(0)
+  status       String   @default("PENDING")
+  note         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([supplierId])
+  @@index([status])
+}
+
+model Approval {
+  id           String   @id @default(cuid())
+  order        String   @unique
+  supplierId   String?
+  supplierName String?
+  requestedBy  String?
+  status       String   @default("PENDING")
+  note         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// ============================================================
+// SHARED UTILITIES
+// ============================================================
+
+model Counter {
+  id  String @id @default(cuid())
+  key String @unique
+  seq Int    @default(0)
+}
+
+model Company {
+  id             String   @id @default(cuid())
+  name           String
+  address        String?
+  phone          String?
+  email          String?
+  logo           String?
+  currency       String   @default("NGN")
+  currencySymbol String   @default("₦")
+  taxRate        Float    @default(0)
+  receiptFooter  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ============================================================
+// ACCOUNTS — Double-Entry Bookkeeping
+// ============================================================
+
+model Account {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  type          String   // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  subtype       String?
+  openingBalance Float  @default(0)
+  currentBalance Float  @default(0)
+  isActive      Boolean  @default(true)
+  isSystem      Boolean  @default(false)
+  description   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([type])
+}
+
+model JournalEntry {
+  id            String   @id @default(cuid())
+  entryNumber   String   @unique
+  reference     String?
+  description   String?
+  totalDebit    Float    @default(0)
+  totalCredit   Float   @default(0)
+  status        String   @default("POSTED")
+  lines         String   // JSON-encoded JournalLine[]
+  postedById    String?
+  postedByName  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([entryNumber])
+  @@index([status])
+}
+
+// ============================================================
+// HUMAN RESOURCES
+// ============================================================
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  headName    String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Employee {
+  id           String   @id @default(cuid())
+  employeeNo   String   @unique
+  firstName    String
+  lastName     String
+  fullName     String
+  email        String?
+  phone        String?
+  departmentId String?
+  department   String?
+  designation  String?
+  status       String   @default("ACTIVE")
+  basicSalary  Float    @default(0)
+  allowances   Float    @default(0)
+  deductions   Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([status])
+}
+
+model PayrollRecord {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employeeName String
+  employeeNo   String
+  payPeriod    String
+  basicSalary  Float
+  allowances   Float
+  deductions   Float
+  netPay       Float
+  status       String   @default("PAID")
+  paidDate     DateTime @default(now())
+  processedById String?
+  processedByName String?
+  createdAt    DateTime @default(now())
+
+  @@index([employeeId])
+  @@index([payPeriod])
+}
+
+model LeaveRequest {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employeeName String
+  leaveType    String
+  startDate    DateTime
+  endDate      DateTime
+  days         Float
+  reason       String?
+  status       String   @default("PENDING")
+  createdAt    DateTime @default(now())
+
+  @@index([employeeId])
+  @@index([status])
+}
+
+model Attendance {
+  id           String   @id @default(cuid())
+  employeeId   String
+  employeeName String
+  date         DateTime
+  checkIn      DateTime?
+  checkOut     DateTime?
+  status       String   @default("PRESENT")
+  workHours    Float    @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([employeeId])
+  @@index([date])
+}
+
+// ============================================================
+// ASSETS
+// ============================================================
+
+model AssetCategory {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  description  String?
+  usefulLife   Int      @default(5)
+  depreciationMethod String @default("STRAIGHT_LINE")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Asset {
+  id            String   @id @default(cuid())
+  assetTag      String   @unique
+  name          String
+  categoryId    String?
+  categoryName  String?
+  description   String?
+  serialNumber  String?
+  location      String?
+  assignedTo    String?
+  purchaseDate  DateTime @default(now())
+  purchaseCost  Float    @default(0)
+  currentValue  Float    @default(0)
+  salvageValue  Float    @default(0)
+  usefulLife    Int      @default(5)
+  status        String   @default("IN_SERVICE")
+  condition     String   @default("GOOD")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status])
+}
+
+model AssetLog {
+  id           String   @id @default(cuid())
+  assetId      String
+  assetName    String
+  assetTag     String
+  eventType    String
+  amount       Float    @default(0)
+  description  String?
+  recordedById String?
+  recordedByName String?
+  createdAt    DateTime @default(now())
+
+  @@index([assetId])
+}
+
+// ============================================================
+// AUDIT & COMPLIANCE
+// ============================================================
+
+model AuditSignoff {
+  id              String   @id @default(cuid())
+  period          String   @unique
+  periodLabel     String
+  periodStart     DateTime
+  periodEnd       DateTime
+  status          String   @default("SIGNED_OFF")
+  summary         String?
+  transactionCount Int    @default(0)
+  totalValue      Float   @default(0)
+  anomalyCount    Int     @default(0)
+  auditorId       String?
+  auditorName     String?
+  signedAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  @@index([period])
+}
+
+// ============================================================
+// STOCKMOVEMENT
+// ============================================================
+
+
+model StockMovement {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type         String   // "in" | "out" | "adjustment"
+  quantity     Int
+  reason       String
+  balanceAfter Int
+  recordedBy   String   @default("System")
+  reference    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([productId, createdAt])
+  @@map("stockmovements")
+}

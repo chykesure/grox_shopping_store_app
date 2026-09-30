@@ -1,0 +1,400 @@
+// Grox Supermarket — Revamped Prisma Schema
+// Architecture: Single Source of Truth for live balances + append-only audit ledgers
+//
+// LIVE BALANCES (authoritative, updated atomically with $inc):
+//   - Stock.quantity            (per-product live stock level)
+//   - Customer.currentBalance   (per-customer outstanding credit)
+//   - Supplier.currentBalance   (per-supplier payable balance)
+//
+// APPEND-ONLY AUDIT LOGS (never updated, never deleted — reconcile FROM the live docs):
+//   - LedgerEntry          (stock-in / stock-out / sale / return / adjustment)
+//   - CustomerLedgerEntry  (sale / payment / return / adjustment / opening)
+//   - SupplierLedgerEntry  (purchase / payment / adjustment / opening)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// AUTHENTICATION & AUTHORIZATION
+// ============================================================
+
+model User {
+  id                 String   @id @default(auto()) @map("_id") @db.ObjectId
+  email              String   @unique
+  username           String   @unique
+  passwordHash       String
+  role               UserRole @default(CASHIER)
+  status             Status   @default(ACTIVE)
+  forcePasswordChange Boolean @default(false)
+  lastLogin          DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Role {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String   @unique
+  permissions Json     // string[] of permission keys
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// CATALOGUE
+// ============================================================
+
+model Category {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Product {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  sku             String   @unique
+  barcode         String?
+  categoryId      String?  @db.ObjectId
+  costPrice       Float    @default(0)
+  markup          Float    @default(0) // percentage
+  sellingPrice    Float    @default(0)
+  wholesalePrice  Float    @default(0)
+  wholesalePackSize Int    @default(1) // items per wholesale pack
+  image           String?
+  minQty          Int      @default(0)
+  maxQty          Int      @default(0)
+  expiryDate      DateTime?
+  description     String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([categoryId])
+  @@index([name])
+}
+
+model Discount {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId String   @db.ObjectId
+  percent   Float
+  startDate DateTime
+  endDate   DateTime?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+}
+
+// ============================================================
+// INVENTORY — Single Source of Truth for live balances
+// ============================================================
+
+model Stock {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId      String   @db.ObjectId @unique // one stock row per product
+  productName    String
+  sku            String
+  supplierId     String?  @db.ObjectId
+  quantity       Int      @default(0)
+  stockBalance   Int      @default(0)
+  costPrice      Float    @default(0)
+  sellingPrice   Float    @default(0)
+  wholesalePrice Float    @default(0)
+  location       String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([sku])
+  @@index([supplierId])
+}
+
+// Append-only audit log for ALL stock movements.
+// Reconcile FROM Stock.quantity — never update or delete these entries.
+model LedgerEntry {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  productId       String   @db.ObjectId
+  productName     String
+  sku             String
+  supplierId      String?  @db.ObjectId
+  type            LedgerEntryType
+  quantityIn      Int      @default(0)
+  quantityOut     Int      @default(0)
+  balanceAfter    Int      @default(0)
+  costPrice       Float    @default(0)
+  sellingPrice    Float    @default(0)
+  referenceType   String   // "stock-in" | "sale" | "return" | "adjustment" | "stock-update"
+  referenceId     String?  @db.ObjectId
+  referenceNumber String?  // invoice number, PO number, etc.
+  note            String?
+  recordedBy      String?  @db.ObjectId
+  recordedByName  String?
+  createdAt       DateTime @default(now())
+
+  @@index([productId])
+  @@index([sku])
+  @@index([supplierId])
+  @@index([type])
+  @@index([referenceType])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SALES
+// ============================================================
+
+model Sale {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  invoiceNumber  String   @unique
+  items          Json     // SaleItem[]
+  subtotal       Float    @default(0)
+  discount       Float    @default(0)
+  total          Float    @default(0)
+  paymentMode    PaymentMode
+  customerId     String?  @db.ObjectId
+  customerName   String?
+  cashierId      String?  @db.ObjectId
+  cashierName    String?
+  status         SaleStatus @default(COMPLETED)
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([customerId])
+  @@index([cashierId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SalesReturn {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  saleId        String   @db.ObjectId
+  invoiceNumber String
+  items         Json     // ReturnItem[]
+  totalRefund   Float    @default(0)
+  refundMethod  PaymentMode
+  processedById String?  @db.ObjectId
+  processedByName String?
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  @@index([saleId])
+  @@index([invoiceNumber])
+  @@index([createdAt])
+}
+
+// ============================================================
+// CUSTOMERS
+// ============================================================
+
+model Customer {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  phone           String   @unique
+  email           String?
+  address         String?
+  openingBalance  Float    @default(0)
+  currentBalance  Float    @default(0)   // LIVE balance — authoritative
+  creditLimit     Float    @default(0)
+  loyaltyPoints   Int      @default(0)
+  tier            String   @default("Bronze")
+  isActive        Boolean  @default(true)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([name])
+}
+
+// Append-only audit log for customer account movements.
+model CustomerLedgerEntry {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  customerId     String   @db.ObjectId
+  customerName   String
+  type           CustomerLedgerType
+  description    String?
+  reference      String?
+  referenceId    String?  @db.ObjectId
+  debit          Float    @default(0)  // increases what customer owes (sale on credit)
+  credit         Float    @default(0)  // reduces what customer owes (payment)
+  balanceAfter   Float    @default(0)
+  recordedById   String?  @db.ObjectId
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([customerId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+// ============================================================
+// SUPPLIERS & PURCHASES
+// ============================================================
+
+model Supplier {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  email           String?
+  phone           String?
+  address         String?
+  openingBalance  Float    @default(0)
+  currentBalance  Float    @default(0)   // LIVE balance — authoritative (what we owe)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([name])
+}
+
+// Append-only audit log for supplier account movements.
+model SupplierLedgerEntry {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  supplierId     String   @db.ObjectId
+  supplierName   String
+  type           SupplierLedgerType
+  description    String?
+  reference      String?
+  referenceId    String?  @db.ObjectId
+  debit          Float    @default(0)  // increases what we owe (purchase)
+  credit         Float    @default(0)  // reduces what we owe (payment)
+  balanceAfter   Float    @default(0)
+  recordedById   String?  @db.ObjectId
+  recordedByName String?
+  createdAt      DateTime @default(now())
+
+  @@index([supplierId])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model Purchase {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  reference   String   @unique
+  supplierId  String   @db.ObjectId
+  supplierName String
+  items       Json     // PurchaseItem[]
+  total       Float    @default(0)
+  status      PurchaseStatus @default(PENDING)
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([supplierId])
+  @@index([status])
+}
+
+model Approval {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  order       String   @unique
+  supplierId  String?  @db.ObjectId
+  supplierName String?
+  requestedBy String?
+  status      ApprovalStatus @default(PENDING)
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// ============================================================
+// SHARED UTILITIES
+// ============================================================
+
+model Counter {
+  id  String @id @default(auto()) @map("_id") @db.ObjectId
+  key String  @unique
+  seq Int     @default(0)
+}
+
+model Company {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  name          String
+  address       String?
+  phone         String?
+  email         String?
+  logo          String?
+  currency      String   @default("NGN")
+  currencySymbol String  @default("₦")
+  taxRate       Float    @default(0)
+  receiptFooter String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+}
+
+enum LedgerEntryType {
+  STOCK_IN
+  STOCK_OUT
+  SALE
+  RETURN
+  ADJUSTMENT
+  STOCK_UPDATE
+  STOCK_DELETED
+}
+
+enum PaymentMode {
+  CASH
+  MOBILE_MONEY
+  BANK_TRANSFER
+  POS
+  CREDIT
+  CARD
+  STORE_CREDIT
+}
+
+enum SaleStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  PARTIALLY_RETURNED
+  FULLY_REFUNDED
+}
+
+enum CustomerLedgerType {
+  OPENING
+  SALE
+  PAYMENT
+  RETURN
+  ADJUSTMENT
+  CREDIT_NOTE
+}
+
+enum SupplierLedgerType {
+  OPENING
+  PURCHASE
+  PAYMENT
+  ADJUSTMENT
+}
+
+enum PurchaseStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}

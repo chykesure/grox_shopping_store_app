@@ -1,0 +1,617 @@
+// Grox Supermarket — POS View (fullscreen + keyboard shortcuts + receipt preview)
+'use client'
+
+import * as React from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import { toast } from 'sonner'
+import {
+  Pause, ListOrdered,
+  ScanLine, Search, ShoppingCart, Trash2, Plus, Minus, X, User,
+  Loader2, Receipt as ReceiptIcon, CreditCard, Smartphone, Banknote,
+  ArrowLeftRight, Landmark, ArrowRight, Package2, AlertCircle, CheckCircle2,
+  Printer, ShoppingBag, Tag, Wine, Coffee, Cookie, Milk,
+} from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Separator } from '@/components/ui/separator'
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { api } from '@/lib/fetcher'
+import { useAppStore } from '@/lib/store'
+import { useAuth } from '@/components/auth-provider'
+import { formatNGN, PERMISSIONS, hasPermission, DEFAULT_STORE, formatDateTime } from '@/lib/constants'
+import type { CartItem, PaymentMode } from '@/lib/types'
+
+interface ProductRow {
+  id: string
+  name: string
+  sku: string
+  barcode: string | null
+  costPrice: number
+  sellingPrice: number
+  wholesalePrice: number
+  wholesalePackSize: number
+  currentStock: number
+  image: string | null
+  isActive: boolean
+}
+
+interface Customer {
+  id: string
+  name: string
+  phone: string
+  currentBalance: number
+}
+
+const PAYMENT_MODES: { value: PaymentMode; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'CASH', label: 'Cash', icon: Banknote },
+  { value: 'MOBILE_MONEY', label: 'Mobile Money', icon: Smartphone },
+  { value: 'BANK_TRANSFER', label: 'Bank Transfer', icon: Landmark },
+  { value: 'POS', label: 'POS', icon: CreditCard },
+  { value: 'CARD', label: 'Card', icon: CreditCard },
+  { value: 'CREDIT', label: 'Credit', icon: ArrowLeftRight },
+]
+
+// Product icon based on name keywords
+function getProductIcon(name: string) {
+  const n = name.toLowerCase()
+  if (n.includes('malt') || n.includes('beer') || n.includes('wine') || n.includes('bitter') || n.includes('drink') || n.includes('spirit')) return Wine
+  if (n.includes('milo') || n.includes('coffee') || n.includes('tea') || n.includes('cocoa')) return Coffee
+  if (n.includes('milk') || n.includes('cream') || n.includes('yogurt')) return Milk
+  if (n.includes('biscuit') || n.includes('cookie') || n.includes('snack') || n.includes('chocolate') || n.includes('candy')) return Cookie
+  if (n.includes('soap') || n.includes('detergent') || n.includes('bleach')) return ShoppingBag
+  return Tag
+}
+
+export function POSView() {
+  const { user } = useAuth()
+  const {
+    cart, addToCart, updateCartQty, removeFromCart, clearCart,
+    cartCustomer, setCartCustomer, cartPaymentMode, setCartPaymentMode,
+    setActiveView,
+  } = useAppStore()
+
+  const barcodeRef = React.useRef<HTMLInputElement>(null)
+  const searchRef = React.useRef<HTMLInputElement>(null)
+  const [barcode, setBarcode] = React.useState('')
+  const [search, setSearch] = React.useState('')
+  const [products, setProducts] = React.useState<ProductRow[]>([])
+  const [customers, setCustomers] = React.useState<Customer[]>([])
+  const [loadingProducts, setLoadingProducts] = React.useState(true)
+  const [checkingOut, setCheckingOut] = React.useState(false)
+  const [lastInvoice, setLastInvoice] = React.useState<string | null>(null)
+  const [pickProductOpen, setPickProductOpen] = React.useState(false)
+  const [pickProducts, setPickProducts] = React.useState<ProductRow[]>([])
+  const [wholesaleProduct, setWholesaleProduct] = React.useState<ProductRow | null>(null)
+  const [wholesalePackCount, setWholesalePackCount] = React.useState(1)
+  const [wholesaleMode, setWholesaleMode] = React.useState<'RETAIL' | 'WHOLESALE'>('RETAIL')
+  const [showClearDialog, setShowClearDialog] = React.useState(false)
+  const [suspendedCarts, setSuspendedCarts] = React.useState<Array<{ id: string; items: CartItem[]; customer: typeof cartCustomer; paymentMode: string; total: number; parkedAt: number }>>([])
+  const [showSuspendedCarts, setShowSuspendedCarts] = React.useState(false)
+  const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
+
+  function suspendCart() {
+    if (cart.length === 0) return
+    const parked = {
+      id: `PARKED-${Date.now().toString(36).toUpperCase()}`,
+      items: [...cart],
+      customer: cartCustomer,
+      paymentMode: cartPaymentMode,
+      total: cart.reduce((acc, c) => acc + c.subtotal, 0),
+      parkedAt: Date.now(),
+    }
+    setSuspendedCarts(prev => [...prev, parked])
+    clearCart()
+    toast.success(`Cart parked (${parked.items.length} items, ${formatNGN(parked.total)})`)
+  }
+
+  function resumeCart(id: string) {
+    const parked = suspendedCarts.find(c => c.id === id)
+    if (!parked) return
+    if (cart.length > 0) { toast.error('Clear current cart first'); return }
+    parked.items.forEach(item => addToCart(item))
+    setCartCustomer(parked.customer)
+    setCartPaymentMode(parked.paymentMode as typeof cartPaymentMode)
+    setSuspendedCarts(prev => prev.filter(c => c.id !== id))
+    setShowSuspendedCarts(false)
+    toast.success(`Resumed cart`)
+  }
+
+  function deleteParkedCart(id: string) {
+    setSuspendedCarts(prev => prev.filter(c => c.id !== id))
+    toast.success('Parked cart discarded')
+  }
+
+  const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN)
+  const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT)
+
+  React.useEffect(() => {
+    setLoadingProducts(true)
+    const handle = setTimeout(() => {
+      api.get<ProductRow[]>('/api/products', { query: { search } })
+        .then((p) => setProducts(p))
+        .finally(() => setLoadingProducts(false))
+    }, 250)
+    return () => clearTimeout(handle)
+  }, [search])
+
+  React.useEffect(() => {
+    api.get<Customer[]>('/api/customers').then(setCustomers).catch(() => { })
+  }, [])
+
+  React.useEffect(() => {
+    const interval = setInterval(() => {
+      const active = document.activeElement as HTMLElement | null
+      const isInputting = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable || active.closest('[role="dialog"]') || active.closest('[data-slot="dialog-content"]') || active.closest('[data-slot="select-content"]'))
+      const dialogOpen = document.querySelector('[data-slot="dialog-content"]') || document.querySelector('[data-slot="alert-dialog-content"]')
+      if (!isInputting && !dialogOpen && barcodeRef.current) {
+        barcodeRef.current.focus()
+      }
+    }, 1000)
+    return () => clearInterval(interval)
+  }, [])
+
+  React.useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement | null
+      const isTyping = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      const dialogOpen = document.querySelector('[data-slot="dialog-content"]') || document.querySelector('[data-slot="alert-dialog-content"]')
+
+      if (e.key === 'F1') { e.preventDefault(); barcodeRef.current?.focus(); return }
+      if (e.key === 'F2') { e.preventDefault(); searchRef.current?.focus(); return }
+      if (e.key === 'F4') { e.preventDefault(); if (cart.length > 0 && canCheckout && !dialogOpen) setShowReceiptPreview(true); return }
+      if (e.key === 'F9') { e.preventDefault(); if (cart.length > 0 && !dialogOpen) suspendCart(); return }
+      if (e.key === 'Escape' && !isTyping && !dialogOpen && cart.length > 0) { e.preventDefault(); setShowClearDialog(true) }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [cart.length, canCheckout])
+
+  async function handleBarcodeEnter(e: React.FormEvent) {
+    e.preventDefault()
+    const query = barcode.trim()
+    if (!query) return
+    setBarcode('')
+    try {
+      const results = await api.get<ProductRow[]>('/api/products', { query: { search: query } })
+      if (results.length === 0) { toast.error(`No product found for "${query}"`); return }
+      if (results.length === 1) { await resolveProductAdd(results[0]); return }
+      setPickProducts(results)
+      setPickProductOpen(true)
+    } catch { }
+  }
+
+  async function resolveProductAdd(p: ProductRow) {
+    const hasWholesale = p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice
+    if (hasWholesale) {
+      setWholesaleProduct(p)
+      setWholesalePackCount(1)
+      setWholesaleMode('RETAIL')
+      return
+    }
+    addToRetailCart(p)
+    toast.success(`${p.name} added to cart`, { description: `${formatNGN(p.sellingPrice)} × 1` })
+  }
+
+  function addToRetailCart(p: ProductRow) {
+    addToCart({
+      productId: p.id, productName: p.name, sku: p.sku, barcode: p.barcode || undefined,
+      quantity: 1, price: p.sellingPrice, subtotal: p.sellingPrice, type: 'RETAIL',
+      stockAvailable: p.currentStock ?? 0,
+    })
+  }
+
+  function addToWholesaleCart(p: ProductRow, packCount: number) {
+    const totalQty = packCount * p.wholesalePackSize
+    const perPiecePrice = p.wholesalePrice
+    const subtotal = totalQty * perPiecePrice  // FIXED: multiply by total quantity
+    addToCart({
+      productId: p.id, productName: p.name, sku: p.sku, barcode: p.barcode || undefined,
+      quantity: totalQty,
+      price: perPiecePrice,  // per-piece price
+      subtotal: subtotal,   // packCount × packSize × perPiecePrice
+      type: 'WHOLESALE', packCount,
+      sellingPricePerPiece: perPiecePrice,
+      stockAvailable: p.currentStock ?? 0,
+    })
+    toast.success(`${p.name} added (wholesale)`, {
+      description: `${packCount} packs × ${p.wholesalePackSize} pcs × ${formatNGN(perPiecePrice)} = ${formatNGN(subtotal)}`,
+    })
+  }
+
+  function commitWholesale() {
+    if (!wholesaleProduct) return
+    const packCount = Math.max(1, Math.floor(wholesalePackCount))
+    if (wholesaleMode === 'RETAIL') { addToRetailCart(wholesaleProduct) }
+    else { addToWholesaleCart(wholesaleProduct, packCount) }
+    setWholesaleProduct(null)
+  }
+
+  function handleCheckoutClick() {
+    if (cart.length === 0) { toast.error('Cart is empty'); return }
+    if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
+    setShowReceiptPreview(true)
+  }
+
+  async function confirmCheckout() {
+    if (!user) { toast.error('Session expired'); return }
+    setCheckingOut(true)
+    try {
+      const items = cart.map((c) => ({ productId: c.productId, quantity: c.quantity, price: c.price, type: c.type, packCount: c.packCount, sellingPricePerPiece: c.sellingPricePerPiece }))
+      const result = await api.post<{ invoiceNumber: string }>('/api/sales', { items, paymentMode: cartPaymentMode, customerId: cartCustomer?.id || undefined, cashierId: user.id, cashierName: user.username })
+      toast.success(`Sale completed: ${result.invoiceNumber}`)
+      setLastInvoice(result.invoiceNumber)
+      if (typeof window !== 'undefined') sessionStorage.setItem('grox:lastInvoice', result.invoiceNumber)
+      setShowReceiptPreview(false)
+      clearCart()
+      setActiveView('receipt')
+    } catch { } finally { setCheckingOut(false) }
+  }
+
+  const subtotal = cart.reduce((acc, c) => acc + c.subtotal, 0)
+  const totalItems = cart.reduce((acc, c) => acc + c.quantity, 0)
+
+  if (!canScan) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-center">
+        <AlertCircle className="h-12 w-12 text-muted-foreground mb-3" />
+        <h3 className="text-lg font-semibold">Access restricted</h3>
+        <p className="text-sm text-muted-foreground mt-1">You don't have permission to use the Point of Sale.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="fixed inset-0 z-40 bg-background overflow-hidden flex flex-col">
+      {/* Top bar */}
+      <div className="flex items-center justify-between px-4 h-12 border-b border-border/40 bg-background/80 backdrop-blur shrink-0">
+        <div className="flex items-center gap-2">
+          <ScanLine className="h-4 w-4 text-primary" />
+          <span className="text-sm font-semibold">Point of Sale</span>
+          <Badge variant="secondary" className="text-[10px]">Fullscreen</Badge>
+        </div>
+        <div className="flex items-center gap-1">
+          {suspendedCarts.length > 0 && (
+            <Button variant="ghost" size="sm" onClick={() => setShowSuspendedCarts(true)} className="text-amber-500">
+              <ListOrdered className="h-3.5 w-3.5" /> {suspendedCarts.length} Parked
+            </Button>
+          )}
+          <Button variant="ghost" size="sm" onClick={() => setActiveView('dashboard')}>
+            <ArrowLeftRight className="h-3.5 w-3.5" /> Exit
+          </Button>
+        </div>
+      </div>
+
+      {/* Main content */}
+      <div className="flex-1 overflow-hidden p-4">
+        <div className="h-full grid lg:grid-cols-[1.4fr_1fr] gap-4 lg:gap-6">
+
+          {/* LEFT PANEL */}
+          <div className="flex flex-col gap-4 overflow-hidden">
+            {/* Barcode input */}
+            <Card className="shrink-0">
+              <CardContent className="p-4">
+                <form onSubmit={handleBarcodeEnter} className="space-y-2">
+                  <Label className="text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <ScanLine className="h-3.5 w-3.5" /> Scan or Search
+                    <kbd className="ml-auto px-1.5 py-0.5 rounded bg-muted font-mono text-[9px]">F1</kbd>
+                  </Label>
+                  <div className="relative">
+                    <ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary" />
+                    <Input ref={barcodeRef} value={barcode} onChange={(e) => setBarcode(e.target.value)}
+                      placeholder="Scan barcode / type SKU or name → Enter"
+                      className="pl-9 h-11 text-sm font-mono" autoComplete="off" autoFocus />
+                    {barcode && <button type="button" onClick={() => setBarcode('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-2">
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F2</kbd> search</span>
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F4</kbd> checkout</span>
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F9</kbd> park</span>
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">Esc</kbd> clear</span>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Product grid */}
+            <Card className="flex-1 overflow-hidden flex flex-col">
+              <CardHeader className="pb-3 shrink-0">
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Package2 className="h-4 w-4" /> Products
+                    <Badge variant="secondary" className="font-mono text-[10px]">{products.length}</Badge>
+                  </CardTitle>
+                  <div className="relative flex-1 max-w-xs">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search…" className="pl-9 h-9 text-sm" />
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="flex-1 overflow-hidden p-0">
+                <div className="h-full overflow-y-auto custom-scroll px-4 pb-4">
+                  {loadingProducts ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-36 rounded-lg" />)}
+                    </div>
+                  ) : products.length === 0 ? (
+                    <div className="text-center py-10 text-sm text-muted-foreground">No products match your search.</div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {products.map((p) => {
+                        const Icon = getProductIcon(p.name)
+                        return (
+                          <motion.button key={p.id} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
+                            onClick={() => resolveProductAdd(p)}
+                            className="text-left group relative rounded-lg border border-border/40 bg-card hover:border-primary/40 hover:bg-accent/30 transition-all p-3 overflow-hidden">
+                            {/* Product icon */}
+                            <div className="aspect-square rounded-md bg-muted/40 mb-2 overflow-hidden flex items-center justify-center">
+                              {p.image ? (
+                                <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <Icon className="h-8 w-8 text-primary/40" />
+                              )}
+                            </div>
+                            <div className="text-xs font-medium line-clamp-2 mb-1">{p.name}</div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-sm font-semibold text-primary">{formatNGN(p.sellingPrice)}</span>
+                              <Badge variant="outline" className="text-[10px] font-mono">{p.currentStock}</Badge>
+                            </div>
+                            {p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice && (
+                              <div className="mt-1 text-[10px] text-emerald-500">Wholesale: {formatNGN(p.wholesalePrice)}/pc (pack of {p.wholesalePackSize})</div>
+                            )}
+                          </motion.button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* RIGHT PANEL — CART */}
+          <div className="flex flex-col overflow-hidden">
+            <Card className="glass-strong flex flex-col flex-1 overflow-hidden">
+              <CardHeader className="pb-3 border-b border-border/40 shrink-0">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <ShoppingCart className="h-4 w-4" /> Cart
+                    <Badge variant="secondary" className="font-mono text-[10px]">{totalItems}</Badge>
+                  </CardTitle>
+                  <div className="flex items-center gap-1">
+                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={suspendCart} className="text-amber-500" title="Park (F9)"><Pause className="h-3.5 w-3.5" /></Button>}
+                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={() => setShowClearDialog(true)} className="text-destructive" title="Clear (Esc)"><Trash2 className="h-3.5 w-3.5" /></Button>}
+                  </div>
+                </div>
+              </CardHeader>
+
+              {/* Customer selector */}
+              <div className="px-4 py-2 border-b border-border/40 shrink-0">
+                <Select value={cartCustomer?.id || 'walkin'}
+                  onValueChange={(v) => { if (v === 'walkin') setCartCustomer(null); else { const c = customers.find(c => c.id === v); if (c) setCartCustomer({ id: c.id, name: c.name }) } }}>
+                  <SelectTrigger className="h-9 text-sm"><User className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="walkin">Walk-in customer</SelectItem>
+                    {customers.map(c => <SelectItem key={c.id} value={c.id}>{c.name} — {c.phone}{c.currentBalance > 0 ? ` (owes ${formatNGN(c.currentBalance)})` : ''}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Cart items — NUMBERED */}
+              <div className="flex-1 overflow-y-auto custom-scroll px-3 py-2 min-h-[120px]">
+                {cart.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-full text-center text-sm text-muted-foreground py-8">
+                    <ShoppingCart className="h-10 w-10 mb-2 opacity-40" />
+                    Cart is empty
+                    <div className="text-[11px] mt-1">Scan or click a product to add</div>
+                  </div>
+                ) : (
+                  <AnimatePresence initial={false}>
+                    {cart.map((item, index) => (
+                      <motion.div key={`${item.productId}-${item.type}`} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 30 }}
+                        className="rounded-lg border border-border/40 bg-background/40 mb-2 p-2.5">
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div className="flex items-start gap-2 min-w-0">
+                            <div className="shrink-0 h-6 w-6 rounded-full bg-brand-gradient text-white text-[11px] font-bold flex items-center justify-center">{index + 1}</div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium line-clamp-1">{item.productName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{item.sku}</div>
+                            </div>
+                          </div>
+                          <button onClick={() => removeFromCart(item.productId)} className="text-muted-foreground hover:text-destructive transition-colors shrink-0"><X className="h-4 w-4" /></button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pl-8">
+                          <div className="flex items-center gap-1">
+                            <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)))}><Minus className="h-3 w-3" /></Button>
+                            <Input className="h-7 w-14 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n) }} />
+                            <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1))}><Plus className="h-3 w-3" /></Button>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs font-mono text-muted-foreground">
+                              {item.type === 'WHOLESALE'
+                                ? `${item.quantity} pcs × ${formatNGN(item.price)} = ${formatNGN(item.subtotal)}`
+                                : `${formatNGN(item.price)} ea`}
+                            </div>
+                            <div className="text-sm font-semibold">{formatNGN(item.subtotal)}</div>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
+                )}
+              </div>
+
+              {/* Totals + payment + checkout */}
+              <div className="border-t border-border/40 px-4 py-3 space-y-2 shrink-0">
+                <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span className="font-medium">{formatNGN(subtotal)}</span></div>
+                <div className="flex items-center justify-between text-base font-bold"><span>Total</span><span className="text-primary">{formatNGN(subtotal)}</span></div>
+                <div>
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1 block">Payment</Label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {PAYMENT_MODES.map(m => {
+                      const Icon = m.icon; const active = cartPaymentMode === m.value; return (
+                        <button key={m.value} type="button" onClick={() => setCartPaymentMode(m.value)}
+                          className={`flex flex-col items-center gap-0.5 py-1.5 rounded-md border text-[9px] font-medium transition-all ${active ? 'border-primary bg-primary/15 text-primary' : 'border-border/40 text-muted-foreground hover:bg-accent/40'}`}>
+                          <Icon className="h-3.5 w-3.5" /><span className="truncate">{m.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                {canCheckout && (
+                  <Button onClick={handleCheckoutClick} disabled={cart.length === 0 || checkingOut} className="w-full h-11">
+                    {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(subtotal)}</>}
+                  </Button>
+                )}
+                {lastInvoice && <Button variant="outline" onClick={() => setActiveView('receipt')} className="w-full h-9 text-xs"><ReceiptIcon className="h-3.5 w-3.5" /> Last: {lastInvoice}</Button>}
+                {cartPaymentMode === 'CREDIT' && !cartCustomer && <div className="text-[11px] text-destructive flex items-center gap-1"><AlertCircle className="h-3 w-3" /> Select customer for credit</div>}
+              </div>
+            </Card>
+          </div>
+        </div>
+      </div>
+
+      {/* Pick product dialog */}
+      <Dialog open={pickProductOpen} onOpenChange={setPickProductOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>Multiple matches</DialogTitle><DialogDescription>Pick the product to add</DialogDescription></DialogHeader>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-[60vh] overflow-y-auto">
+            {pickProducts.map(p => {
+              const Icon = getProductIcon(p.name); return (
+                <button key={p.id} onClick={() => { setPickProductOpen(false); resolveProductAdd(p) }} className="text-left rounded-md border border-border/40 hover:border-primary/40 p-2.5 transition-all">
+                  <div className="aspect-square rounded bg-muted/40 mb-2 flex items-center justify-center">
+                    {p.image ? <img src={p.image} alt={p.name} className="w-full h-full object-cover rounded" /> : <Icon className="h-7 w-7 text-primary/40" />}
+                  </div>
+                  <div className="text-xs font-medium line-clamp-2 mb-1">{p.name}</div>
+                  <div className="flex justify-between"><span className="text-sm font-semibold text-primary">{formatNGN(p.sellingPrice)}</span><Badge variant="outline" className="text-[10px]">{p.currentStock}</Badge></div>
+                </button>
+              )
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Wholesale dialog */}
+      <Dialog open={!!wholesaleProduct} onOpenChange={(o) => !o && setWholesaleProduct(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Retail or Wholesale?</DialogTitle><DialogDescription>{wholesaleProduct?.name}</DialogDescription></DialogHeader>
+          {wholesaleProduct && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setWholesaleMode('RETAIL')} className={`text-left rounded-md border p-3 ${wholesaleMode === 'RETAIL' ? 'border-primary bg-primary/10' : 'border-border/40 hover:bg-accent/30'}`}>
+                  <div className="text-xs text-muted-foreground">Retail</div><div className="text-base font-semibold">{formatNGN(wholesaleProduct.sellingPrice)}</div><div className="text-[10px] text-muted-foreground">per piece</div>
+                </button>
+                <button type="button" onClick={() => setWholesaleMode('WHOLESALE')} className={`text-left rounded-md border p-3 ${wholesaleMode === 'WHOLESALE' ? 'border-primary bg-primary/10' : 'border-border/40 hover:bg-accent/30'}`}>
+                  <div className="text-xs text-muted-foreground">Wholesale</div><div className="text-base font-semibold text-emerald-500">{formatNGN(wholesaleProduct.wholesalePrice)}</div><div className="text-[10px] text-muted-foreground">{wholesaleProduct.wholesalePackSize} pcs/pack</div>
+                </button>
+              </div>
+              {wholesaleMode === 'WHOLESALE' && (
+                <div className="flex items-center gap-3">
+                  <Label className="text-sm shrink-0">Packs</Label>
+                  <Input type="number" min={1} value={wholesalePackCount} onChange={(e) => setWholesalePackCount(Math.max(1, parseInt(e.target.value, 10) || 1))} className="w-24 text-center" />
+                  <div className="flex-1 text-right">
+                    <div className="text-xs text-muted-foreground">{wholesalePackCount} × {wholesaleProduct.wholesalePackSize} = {wholesalePackCount * wholesaleProduct.wholesalePackSize} pcs</div>
+                    <div className="font-semibold text-primary">{formatNGN(wholesalePackCount * wholesaleProduct.wholesalePackSize * wholesaleProduct.wholesalePrice)}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWholesaleProduct(null)}>Cancel</Button>
+            <Button onClick={commitWholesale}>Add <ArrowRight className="h-4 w-4 ml-1" /></Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Clear cart confirm */}
+      <AlertDialog open={showClearDialog} onOpenChange={setShowClearDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader><AlertDialogTitle>Clear cart?</AlertDialogTitle><AlertDialogDescription>Remove all {cart.length} item(s)</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" onClick={() => { clearCart(); setShowClearDialog(false); toast.success('Cart cleared') }}>Clear</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Parked carts */}
+      <Dialog open={showSuspendedCarts} onOpenChange={setShowSuspendedCarts}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><Pause className="h-4 w-4 text-amber-500" /> Parked Carts</DialogTitle><DialogDescription>{suspendedCarts.length} waiting</DialogDescription></DialogHeader>
+          <div className="py-2 space-y-2 max-h-[50vh] overflow-y-auto">
+            {suspendedCarts.length === 0 ? <div className="text-center py-8 text-sm text-muted-foreground">No parked carts</div> : suspendedCarts.map(c => (
+              <div key={c.id} className="rounded-lg border border-border/40 p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-medium truncate">{c.items.length} items · {formatNGN(c.total)}</div>
+                  <div className="text-[10px] text-muted-foreground">{c.customer ? c.customer.name : 'Walk-in'} · {c.paymentMode}</div>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => resumeCart(c.id)} disabled={cart.length > 0}>Resume</Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => deleteParkedCart(c.id)}><Trash2 className="h-3 w-3" /></Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <DialogFooter><Button variant="ghost" onClick={() => setShowSuspendedCarts(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Receipt preview */}
+      <Dialog open={showReceiptPreview} onOpenChange={setShowReceiptPreview}>
+        <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><ReceiptIcon className="h-4 w-4" /> Receipt Preview</DialogTitle><DialogDescription>Review before completing</DialogDescription></DialogHeader>
+          <div className="rounded-lg border border-dashed border-border p-4 font-mono text-xs space-y-3">
+            <div className="text-center">
+              <div className="font-bold text-sm">{DEFAULT_STORE.name}</div>
+              <div className="text-[10px] text-muted-foreground">{DEFAULT_STORE.address}</div>
+              <div className="text-[10px] text-muted-foreground">{DEFAULT_STORE.phone}</div>
+            </div>
+            <Separator className="border-dashed" />
+            <div className="space-y-1">
+              <div className="flex justify-between"><span>Date:</span><span>{formatDateTime(new Date())}</span></div>
+              <div className="flex justify-between"><span>Cashier:</span><span>{user?.username || 'System'}</span></div>
+              <div className="flex justify-between"><span>Customer:</span><span>{cartCustomer?.name || 'Walk-in'}</span></div>
+              <div className="flex justify-between"><span>Payment:</span><span>{PAYMENT_MODES.find(m => m.value === cartPaymentMode)?.label}</span></div>
+            </div>
+            <Separator className="border-dashed" />
+            <div className="space-y-1">
+              {cart.map((item, i) => (
+                <div key={i}>
+                  <div className="flex justify-between"><span className="truncate flex-1">{i + 1}. {item.productName}</span><span>{formatNGN(item.subtotal)}</span></div>
+                  <div className="text-[10px] text-muted-foreground pl-4">{item.quantity} × {formatNGN(item.price)}{item.type === 'WHOLESALE' && ` (${item.packCount} packs)`}</div>
+                </div>
+              ))}
+            </div>
+            <Separator className="border-dashed" />
+            <div className="space-y-1">
+              <div className="flex justify-between"><span>Subtotal:</span><span>{formatNGN(subtotal)}</span></div>
+              <div className="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>{formatNGN(subtotal)}</span></div>
+            </div>
+            <Separator className="border-dashed" />
+            <div className="text-center text-[10px] text-muted-foreground">{DEFAULT_STORE.receiptFooter}</div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowReceiptPreview(false)} disabled={checkingOut}>Cancel</Button>
+            <Button onClick={confirmCheckout} disabled={checkingOut} className="flex-1">
+              {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Printer className="h-4 w-4" /> Confirm & Print</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
