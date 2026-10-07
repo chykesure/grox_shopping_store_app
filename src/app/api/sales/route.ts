@@ -6,6 +6,8 @@ import { requirePermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
 import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
 import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
+import * as fs from 'fs'
+import * as path from 'path'
 
 interface IncomingItem {
   productId: string
@@ -65,6 +67,38 @@ function serialize(s: {
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
   }
+}
+
+// MongoDB fallback — loads products.json to get costPrice for legacy sales
+// whose productIds are MongoDB ObjectIds that don't match SQLite cuids.
+function loadMongoProductFallback(): Map<string, { costPrice: number; name?: string; sku?: string | null }> | null {
+  try {
+    const candidates = [
+      './upload/new_db_data/grox_inventory_db.products.json',
+      './scripts/products.json',
+      './products.json',
+    ]
+    for (const c of candidates) {
+      if (!fs.existsSync(c)) continue
+      const raw = JSON.parse(fs.readFileSync(c, 'utf8'))
+      if (!Array.isArray(raw)) continue
+      const map = new Map<string, { costPrice: number; name?: string; sku?: string | null }>()
+      for (const p of raw) {
+        const oid = p._id?.$oid || (typeof p._id === 'string' ? p._id : '')
+        if (!oid) continue
+        map.set(oid, {
+          costPrice: p.costPrice || 0,
+          name: p.name,
+          sku: p.sku || null,
+        })
+      }
+      console.log(`[sales API] Loaded ${map.size} MongoDB products as fallback from ${c}`)
+      return map
+    }
+  } catch (e) {
+    console.warn('[sales API] Could not load MongoDB products.json fallback:', e)
+  }
+  return null
 }
 
 export async function GET(req: NextRequest) {
@@ -134,15 +168,32 @@ export async function GET(req: NextRequest) {
       parsedSales.push({ sale: s, items })
     }
 
-    // Batch lookup: get all product names in ONE query
+    // Load ALL products — includes costPrice and sellingPrice so we can
+    // compute cost/profit even for legacy sales where productId is a
+    // MongoDB ObjectId that doesn't match any Product.id (cuid).
     const products = await db.product.findMany({
-      where: { id: { in: Array.from(allProductIds) } },
-      select: { id: true, name: true, sku: true },
+      select: { id: true, name: true, sku: true, costPrice: true, sellingPrice: true },
     })
     const productMap = new Map(products.map(p => [p.id, p]))
+    // Fallback: sellingPrice → costPrice (for legacy sales where we can't match by ID)
+    const costByPrice = new Map<number, number>()
+    for (const p of products) {
+      if (p.sellingPrice > 0 && !costByPrice.has(p.sellingPrice)) {
+        costByPrice.set(p.sellingPrice, p.costPrice)
+      }
+    }
+    // Merge MongoDB fallback for legacy sales whose productIds are MongoDB
+    // ObjectIds (e.g. "69051ef6...") that don't match any SQLite Product.id.
+    const mongoFallback = loadMongoProductFallback()
+    if (mongoFallback) {
+      for (const [k, v] of mongoFallback) {
+        if (!productMap.has(k)) productMap.set(k, v as any)
+      }
+    }
 
     // Fill in missing productName and sku
     for (const ps of parsedSales) {
+      let saleCost = 0
       for (const it of ps.items) {
         if (!it.productName && it.productId) {
           const p = productMap.get(it.productId)
@@ -150,10 +201,20 @@ export async function GET(req: NextRequest) {
             it.productName = p.name
             if (!it.sku) it.sku = p.sku
           } else {
-            it.productName = `Product ${it.productId.slice(-6)}`
+            it.productName = `Product ${String(it.productId).slice(-6)}`
           }
         }
+        // Compute cost = quantity × costPrice
+        const p = productMap.get(it.productId)
+        if (p) {
+          saleCost += (it.quantity || 0) * ((p as any).costPrice || 0)
+        } else if (it.price && costByPrice.has(it.price)) {
+          // Fallback: match by selling price when productId lookup fails
+          saleCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
+        }
       }
+      ps.cost = saleCost
+      ps.profit = (ps.sale.total || 0) - saleCost
     }
 
     // Serialize with enriched items

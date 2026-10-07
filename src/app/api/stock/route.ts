@@ -30,7 +30,11 @@ interface ProductMini {
   categoryId: string | null
 }
 
-function serialize(s: StockRow, p: ProductMini | undefined) {
+function serialize(
+  s: StockRow,
+  p: ProductMini | undefined,
+  categoryName: string | null,
+) {
   return {
     id: s.id,
     productId: s.productId,
@@ -49,6 +53,10 @@ function serialize(s: StockRow, p: ProductMini | undefined) {
     maxQty: p?.maxQty ?? 0,
     isActive: p?.isActive ?? true,
     categoryId: p?.categoryId ?? null,
+    // Include the resolved category NAME directly so the frontend doesn't
+    // have to do a second lookup (which fails when categoryId is a stale
+    // MongoDB ObjectId that doesn't link to a SQLite Category row).
+    categoryName: categoryName || null,
   }
 }
 
@@ -59,14 +67,24 @@ export async function GET(req: NextRequest) {
     const lowStockOnly = searchParams.get('lowStock') === 'true'
 
     // The schema has no Prisma relation between Stock and Product — just a productId FK.
-    // Fetch both lists and join in JS.
-    const stocks = await db.stock.findMany({ orderBy: { productName: 'asc' } })
-    const products = await db.product.findMany({
-      select: { id: true, minQty: true, maxQty: true, isActive: true, categoryId: true },
-    })
+    // Fetch stocks + products + categories in parallel, then join in JS.
+    const [stocks, products, categories] = await Promise.all([
+      db.stock.findMany({ orderBy: { productName: 'asc' } }),
+      db.product.findMany({
+        select: { id: true, minQty: true, maxQty: true, isActive: true, categoryId: true },
+      }),
+      db.category.findMany({ select: { id: true, name: true } }),
+    ])
     const productMap = new Map(products.map((p) => [p.id, p]))
+    const categoryMap = new Map(categories.map((c) => [c.id, c.name]))
 
-    let rows = stocks.map((s) => serialize(s as unknown as StockRow, productMap.get(s.productId)))
+    let rows = stocks.map((s) => {
+      const p = productMap.get(s.productId)
+      // Resolve the category name server-side — return null if the link is
+      // broken (e.g. legacy MongoDB ObjectId that doesn't match any cuid).
+      const categoryName = p?.categoryId ? (categoryMap.get(p.categoryId) ?? null) : null
+      return serialize(s as unknown as StockRow, p, categoryName)
+    })
     if (lowStockOnly) {
       rows = rows.filter((r) => r.quantity <= r.minQty)
     }
@@ -75,6 +93,8 @@ export async function GET(req: NextRequest) {
     return mapErr(e)
   }
 }
+
+// (the POST handler is unchanged — leave it as it was)
 
 export async function POST(req: NextRequest) {
   try {

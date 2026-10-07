@@ -219,3 +219,277 @@ main();
 
 [System.IO.File]::WriteAllText("$PWD\scripts\import_data.js", $script, (New-Object System.Text.UTF8Encoding $false))
 node scripts\import_data.js
+
+
+ $fix = @'
+const { PrismaClient } = require("@prisma/client");
+const AdmZip = require("adm-zip");
+const path = require("path");
+
+const prisma = new PrismaClient();
+
+const FIELD_MAPPINGS = {
+  LedgerEntry: {
+    product: "productId",
+    supplier: "supplierId",
+    quantityAdded: "quantityIn",
+    balanceAfterStock: "balanceAfter",
+    quantitySold: "quantityOut",
+  },
+};
+
+const DROP_FIELDS = {
+  LedgerEntry: ["date", "updatedAt"],
+};
+
+const DEFAULT_VALUES = {
+  LedgerEntry: {
+    sku: () => "",
+    quantityOut: () => 0,
+    quantityIn: () => 0,
+    balanceAfter: () => 0,
+    referenceType: (rec) => rec.type || "STOCK_IN",
+    recordedBy: () => "System",
+    recordedByName: () => "System",
+  },
+};
+
+function convertValue(v) {
+  if (v === null || v === undefined) return undefined;
+  if (typeof v !== "object") return v;
+  if (v.$oid) return v.$oid;
+  if (v.$date !== undefined) {
+    const dv = v.$date;
+    if (dv === null || dv === undefined) return undefined;
+    try {
+      let d;
+      if (typeof dv === "number") d = new Date(dv);
+      else if (typeof dv === "string") d = new Date(dv);
+      else if (typeof dv === "object" && dv.$numberLong) d = new Date(parseInt(dv.$numberLong, 10));
+      else return undefined;
+      if (isNaN(d.getTime())) return undefined;
+      return d;
+    } catch { return undefined; }
+  }
+  if (v.$numberDecimal !== undefined) return parseFloat(v.$numberDecimal);
+  if (v.$numberLong !== undefined) return parseInt(v.$numberLong, 10);
+  if (v.$numberInt !== undefined) return parseInt(v.$numberInt, 10);
+  if (Array.isArray(v)) return JSON.stringify(v);
+  return JSON.stringify(v);
+}
+
+function convertRecord(record, tableName) {
+  const out = {};
+  const fieldMap = FIELD_MAPPINGS[tableName] || {};
+  const dropFields = DROP_FIELDS[tableName] || [];
+  const defaults = DEFAULT_VALUES[tableName] || {};
+  for (const [k, v] of Object.entries(record)) {
+    if (k === "__v") continue;
+    if (dropFields.includes(k) && !fieldMap[k]) continue;
+    let newKey;
+    if (fieldMap[k]) newKey = fieldMap[k];
+    else if (k === "_id") newKey = "id";
+    else newKey = k;
+    const converted = convertValue(v);
+    if (converted !== undefined) out[newKey] = converted;
+  }
+  for (const [field, defaultFn] of Object.entries(defaults)) {
+    if (out[field] === undefined) out[field] = defaultFn(out);
+  }
+  return out;
+}
+
+async function main() {
+  try {
+    const zipPath = path.join(process.cwd(), "new_db_data.zip");
+    const zip = new AdmZip(zipPath);
+    
+    // Find ledgers.json (the stock-in entries)
+    const entry = zip.getEntries().find(e => e.entryName.includes("ledgers.json"));
+    if (!entry) {
+      console.log("ledgers.json not found in ZIP");
+      return;
+    }
+    
+    const records = JSON.parse(entry.getData().toString("utf8"));
+    console.log("Found " + records.length + " stock-in entries to import");
+    console.log("(NOT deleting existing SALE entries)\n");
+    
+    let imported = 0;
+    let skipped = 0;
+    
+    for (let i = 0; i < records.length; i++) {
+      try {
+        const conv = convertRecord(records[i], "LedgerEntry");
+        Object.keys(conv).forEach(k => { if (conv[k] === undefined) delete conv[k]; });
+        
+        // Normalize type to uppercase
+        if (conv.type) {
+          conv.type = conv.type.toUpperCase().replace(/-/g, "_");
+        }
+        
+        if (Object.keys(conv).length > 0) {
+          await prisma.ledgerEntry.create({ data: conv });
+          imported++;
+        } else {
+          skipped++;
+        }
+      } catch (e) {
+        skipped++;
+      }
+      if (i % 1000 === 0 && i > 0) {
+        console.log("  Progress: " + i + "/" + records.length + " (" + imported + " imported)");
+      }
+    }
+    
+    console.log("\nResult: " + imported + " stock-in entries imported, " + skipped + " skipped");
+    
+    // Verify
+    const types = await prisma.$queryRawUnsafe('SELECT type, COUNT(*) as count FROM "LedgerEntry" GROUP BY type ORDER BY count DESC');
+    console.log("\n=== Type breakdown after import ===");
+    types.forEach(t => console.log("  " + t.type + ": " + t.count));
+    
+    // Show a sample
+    const sample = await prisma.$queryRawUnsafe('SELECT "productName", type, "quantityIn", "quantityOut", "balanceAfter" FROM "LedgerEntry" WHERE type = ? LIMIT 3', 'STOCK_IN');
+    console.log("\n=== Sample STOCK_IN entries ===");
+    sample.forEach(s => console.log("  " + s.productName + " | in=" + s.quantityIn + " | out=" + s.quantityOut + " | bal=" + s.balanceAfter));
+    
+    console.log("\n=== DONE ===");
+  } catch (err) {
+    console.error("Error:", err.message);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main();
+'@
+
+[System.IO.File]::WriteAllText("$PWD\scripts\import_stockin.js", $fix, (New-Object System.Text.UTF8Encoding $false))
+node scripts\import_stockin.js
+
+
+
+ $diag = @'
+const { PrismaClient } = require("@prisma/client");
+const prisma = new PrismaClient();
+
+async function main() {
+  try {
+    // Check stock-in entries and their productIds
+    const stockIn = await prisma.$queryRawUnsafe('SELECT "productId", "productName", type, "quantityIn" FROM "LedgerEntry" WHERE type = ? LIMIT 5', 'STOCK_IN');
+    console.log("=== Sample STOCK_IN entries ===");
+    stockIn.forEach(s => console.log("  productId=" + s.productId + " | name=" + s.productName + " | in=" + s.quantityIn));
+
+    // Check if these productIds exist in Product table
+    for (const s of stockIn) {
+      const product = await prisma.$queryRawUnsafe('SELECT id, name FROM "Product" WHERE id = ?', s.productId);
+      console.log("\n  Product lookup for " + s.productId + ":");
+      if (product.length > 0) {
+        console.log("    FOUND: " + product[0].name);
+        // Count ledger entries for this product
+        const count = await prisma.$queryRawUnsafe('SELECT type, COUNT(*) as c FROM "LedgerEntry" WHERE "productId" = ? GROUP BY type', s.productId);
+        console.log("    Ledger entries:");
+        count.forEach(t => console.log("      " + t.type + ": " + t.c));
+      } else {
+        console.log("    NOT FOUND in Product table!");
+      }
+    }
+
+    // Total counts
+    const stockInCount = await prisma.$queryRawUnsafe('SELECT COUNT(*) as n FROM "LedgerEntry" WHERE type = ?', 'STOCK_IN');
+    const saleCount = await prisma.$queryRawUnsafe('SELECT COUNT(*) as n FROM "LedgerEntry" WHERE type = ?', 'SALE');
+    console.log("\n=== Totals ===");
+    console.log("  STOCK_IN: " + stockInCount[0].n);
+    console.log("  SALE: " + saleCount[0].n);
+
+  } catch (err) {
+    console.error("Error:", err.message);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+main();
+'@
+
+[System.IO.File]::WriteAllText("$PWD\scripts\diag_stockin.js", $diag, (New-Object System.Text.UTF8Encoding $false))
+node scripts\diag_stockin.js
+
+ $fix = @'
+const { PrismaClient } = require("@prisma/client");
+const prisma = new PrismaClient();
+
+async function main() {
+  try {
+    // Find all products that have SALE entries but NO STOCK_IN entries
+    const productsWithSales = await prisma.$queryRawUnsafe(
+      'SELECT DISTINCT "productId" FROM "LedgerEntry" WHERE type = ?', 'SALE'
+    );
+    console.log("Products with SALE entries: " + productsWithSales.length);
+
+    const productsWithStockIn = new Set(
+      (await prisma.$queryRawUnsafe(
+        'SELECT DISTINCT "productId" FROM "LedgerEntry" WHERE type = ?', 'STOCK_IN'
+      )).map(r => r.productId)
+    );
+    console.log("Products with STOCK_IN entries: " + productsWithStockIn.size);
+
+    // Find products that need opening balance entries
+    const needOpening = productsWithSales.filter(p => !productsWithStockIn.has(p.productId));
+    console.log("Products missing stock-in (need opening balance): " + needOpening.length);
+
+    // For each, find the earliest SALE entry to get the starting balance
+    let created = 0;
+    for (const p of needOpening) {
+      const firstSale = await prisma.$queryRawUnsafe(
+        'SELECT "balanceAfter", "productName", "sku", "createdAt" FROM "LedgerEntry" WHERE "productId" = ? AND type = ? ORDER BY "createdAt" ASC LIMIT 1',
+        p.productId, 'SALE'
+      );
+      if (firstSale.length === 0) continue;
+
+      const first = firstSale[0];
+      // The opening balance = firstSale.balanceAfter + firstSale.quantityOut
+      const openingBalance = first.balanceAfter + 1; // each sale was -1
+
+      // Create an opening balance STOCK_IN entry
+      await prisma.ledgerEntry.create({
+        data: {
+          productId: p.productId,
+          productName: first.productName,
+          sku: first.sku || '',
+          type: 'STOCK_IN',
+          quantityIn: openingBalance,
+          quantityOut: 0,
+          balanceAfter: openingBalance,
+          costPrice: 0,
+          sellingPrice: 0,
+          referenceType: 'opening',
+          referenceNumber: 'OPENING-BAL',
+          note: 'Opening balance (auto-generated)',
+          recordedBy: 'System',
+          recordedByName: 'System',
+          createdAt: new Date(first.createdAt.getTime() - 1000), // 1 second before first sale
+        },
+      });
+      created++;
+    }
+
+    console.log("\nCreated " + created + " opening balance entries");
+
+    // Verify
+    const types = await prisma.$queryRawUnsafe('SELECT type, COUNT(*) as count FROM "LedgerEntry" GROUP BY type ORDER BY count DESC');
+    console.log("\n=== Type breakdown ===");
+    types.forEach(t => console.log("  " + t.type + ": " + t.count));
+
+    console.log("\nDone! Now ALL products with sales will show stock-in entries.");
+  } catch (err) {
+    console.error("Error:", err.message);
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+main();
+'@
+
+[System.IO.File]::WriteAllText("$PWD\scripts\fix_opening_balances.js", $fix, (New-Object System.Text.UTF8Encoding $false))
+node scripts\fix_opening_balances.js

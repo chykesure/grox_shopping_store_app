@@ -1,0 +1,91 @@
+[{
+  "_id": {
+    "$oid": "69050a1dcffa45e41485053d"
+  },
+  "name": "WINE (ALCOHOL)",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a32cffa45e414850540"
+  },
+  "name": "WINE (NON-ALCOHOL)",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a3bcffa45e414850543"
+  },
+  "name": "BEER",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a41cffa45e414850546"
+  },
+  "name": "DRINK",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a48cffa45e414850549"
+  },
+  "name": "SNACKS",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a4fcffa45e41485054c"
+  },
+  "name": "PROVISIONS",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a70cffa45e41485054f"
+  },
+  "name": "TOILETRIES",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a7dcffa45e414850552"
+  },
+  "name": "PERFUMES",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a82cffa45e414850555"
+  },
+  "name": "FOOD",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a8fcffa45e414850558"
+  },
+  "name": "CIGARATES",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050a9ecffa45e41485055b"
+  },
+  "name": "HOME APPLIANCES",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69050aafcffa45e41485055e"
+  },
+  "name": "GAMES & TOY",
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "691324f90c97fa970b72a4cb"
+  },
+  "name": "COSMETICS",
+  "__v": 0
+}]

@@ -1,0 +1,1071 @@
+[{
+  "_id": {
+    "$oid": "6980c14b94fe311b02f6a796"
+  },
+  "product": {
+    "$oid": "692171977a50622fbca1a671"
+  },
+  "type": "out",
+  "quantity": 20,
+  "reason": "Damaged Items",
+  "balanceAfter": 75,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:22:51.466Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:22:51.466Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980c23694fe311b02f6a7a3"
+  },
+  "product": {
+    "$oid": "692173207a50622fbca1a674"
+  },
+  "type": "out",
+  "quantity": 20,
+  "reason": "Damaged Items",
+  "balanceAfter": 168,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:26:46.942Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:26:46.942Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980c5fd94fe311b02f6a839"
+  },
+  "product": {
+    "$oid": "6913477b0c97fa970b72a560"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 4,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:42:53.060Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:42:53.060Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980c65894fe311b02f6a846"
+  },
+  "product": {
+    "$oid": "6927246cfddb8a390dd52bbe"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 99,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:44:24.228Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:44:24.228Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980c90b94fe311b02f6a855"
+  },
+  "product": {
+    "$oid": "692175c27a50622fbca1a680"
+  },
+  "type": "out",
+  "quantity": 46,
+  "reason": "Returned as price is too high",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:55:55.564Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:55:55.564Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980c99c94fe311b02f6a86a"
+  },
+  "product": {
+    "$oid": "6910bf3c9fb90ac113d4ab79"
+  },
+  "type": "out",
+  "quantity": 2,
+  "reason": "Issued for mopping ground",
+  "balanceAfter": 44,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T15:58:20.147Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:58:20.147Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980ca0594fe311b02f6d069"
+  },
+  "product": {
+    "$oid": "690f7919f8e44d16238dadaa"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 163,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:00:05.488Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:00:05.488Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980caa194fe311b02f6d082"
+  },
+  "product": {
+    "$oid": "69216e807a50622fbca1a668"
+  },
+  "type": "out",
+  "quantity": 33,
+  "reason": "Damaged Items",
+  "balanceAfter": 60,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:02:41.819Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:02:41.819Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cb0d94fe311b02f6d091"
+  },
+  "product": {
+    "$oid": "6916f63ccdf1715f12d18e36"
+  },
+  "type": "out",
+  "quantity": 3,
+  "reason": "Damaged Items",
+  "balanceAfter": 168,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:04:29.194Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:04:29.194Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cb6394fe311b02f6d0a0"
+  },
+  "product": {
+    "$oid": "6929a4321ab3ab37172ab6e9"
+  },
+  "type": "out",
+  "quantity": 3,
+  "reason": "Damaged Items",
+  "balanceAfter": 33,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:05:55.082Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:05:55.082Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cbd994fe311b02f6d0ad"
+  },
+  "product": {
+    "$oid": "6929a8e51ab3ab37172ab739"
+  },
+  "type": "out",
+  "quantity": 10,
+  "reason": "Damaged Items",
+  "balanceAfter": 12,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:07:53.379Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:07:53.379Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980ccbf94fe311b02f6d5d3"
+  },
+  "product": {
+    "$oid": "6925ac9712fcb8172eacf711"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Officially used for Asun/Dog meat",
+  "balanceAfter": 38,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:11:43.138Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:11:43.138Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cd3b94fe311b02f6d5e7"
+  },
+  "product": {
+    "$oid": "694050e1842988aed3e8dadb"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Officially used to invite Americana",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:13:47.230Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:13:47.230Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cd9c94fe311b02f6d5f8"
+  },
+  "product": {
+    "$oid": "6910c17a9fb90ac113d4ab85"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Officially used for mopping ground",
+  "balanceAfter": 18,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:15:24.104Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:15:24.104Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cdfe94fe311b02f6d616"
+  },
+  "product": {
+    "$oid": "6929bfa21ab3ab37172ab86e"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 1,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:17:02.954Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:17:02.954Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cf7194fe311b02f6d63b"
+  },
+  "product": {
+    "$oid": "6910dfcc9fb90ac113d4ac34"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 86,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:23:13.712Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:23:13.712Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980cfb594fe311b02f6d64a"
+  },
+  "product": {
+    "$oid": "6911c0de4267a40c5af7026d"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged, Company Error",
+  "balanceAfter": 19,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:24:21.521Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:24:21.521Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980d00794fe311b02f6d657"
+  },
+  "product": {
+    "$oid": "6910c0cb9fb90ac113d4ab7f"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Officially used to mop the ground",
+  "balanceAfter": 40,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:25:43.305Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:25:43.305Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980d03094fe311b02f6d664"
+  },
+  "product": {
+    "$oid": "6926f3f7fddb8a390dd52909"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 43,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:26:24.194Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:26:24.194Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980d08c94fe311b02f6d677"
+  },
+  "product": {
+    "$oid": "69216e807a50622fbca1a668"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 59,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:27:56.321Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:27:56.321Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980d0c494fe311b02f6d684"
+  },
+  "product": {
+    "$oid": "6926f9c6fddb8a390dd5297b"
+  },
+  "type": "out",
+  "quantity": 2,
+  "reason": "Tampered by Rat",
+  "balanceAfter": 20,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:28:52.089Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:28:52.089Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980d12694fe311b02f6d691"
+  },
+  "product": {
+    "$oid": "6929aab81ab3ab37172ab742"
+  },
+  "type": "out",
+  "quantity": 2,
+  "reason": "Leaked and got damaged",
+  "balanceAfter": 50,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T16:30:30.072Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T16:30:30.072Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "698108ff27ae9e154b2f04dd"
+  },
+  "product": {
+    "$oid": "6929a8e51ab3ab37172ab739"
+  },
+  "type": "out",
+  "quantity": 3,
+  "reason": "Damaged Items",
+  "balanceAfter": 9,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-02-02T20:28:47.779Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T20:28:47.779Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3993dcbd9eeaf0d63adc2"
+  },
+  "product": {
+    "$oid": "6916eb89cdf1715f12d18dfd"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged Item",
+  "balanceAfter": 188,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:17:49.456Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:17:49.456Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab39a77cbd9eeaf0d63c7c9"
+  },
+  "product": {
+    "$oid": "69216d4c7a50622fbca1a662"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged items",
+  "balanceAfter": 203,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:23:03.750Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:23:03.750Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab39acccbd9eeaf0d63ce3a"
+  },
+  "product": {
+    "$oid": "69272226fddb8a390dd52bb2"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Leaked",
+  "balanceAfter": 19,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:24:28.880Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:24:28.880Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab39b54cbd9eeaf0d650d33"
+  },
+  "product": {
+    "$oid": "6926e77efddb8a390dd528b4"
+  },
+  "type": "out",
+  "quantity": 11,
+  "reason": "Damaged",
+  "balanceAfter": 5,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:26:44.231Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:26:44.231Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab39d45cbd9eeaf0d664c4c"
+  },
+  "product": {
+    "$oid": "6929a4321ab3ab37172ab6e9"
+  },
+  "type": "out",
+  "quantity": 7,
+  "reason": "Damaged",
+  "balanceAfter": 114,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:35:01.921Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:35:01.921Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab39e14cbd9eeaf0d678b4b"
+  },
+  "product": {
+    "$oid": "6916f234cdf1715f12d18e1b"
+  },
+  "type": "out",
+  "quantity": 6,
+  "reason": "Damaged",
+  "balanceAfter": 6,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:38:28.886Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:38:28.886Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a0d1cbd9eeaf0d684ad4"
+  },
+  "product": {
+    "$oid": "6911eaa34267a40c5af703cf"
+  },
+  "type": "out",
+  "quantity": 6,
+  "reason": "Damaged",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:50:09.734Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:50:09.734Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a184cbd9eeaf0d685152"
+  },
+  "product": {
+    "$oid": "692179967a50622fbca1a6e4"
+  },
+  "type": "out",
+  "quantity": 3,
+  "reason": "Damaged",
+  "balanceAfter": 11,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:53:08.975Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:53:08.975Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a217cbd9eeaf0d6857f5"
+  },
+  "product": {
+    "$oid": "6927269dfddb8a390dd52bca"
+  },
+  "type": "out",
+  "quantity": 40,
+  "reason": "expired",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:55:35.539Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:55:35.539Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a26ccbd9eeaf0d685e66"
+  },
+  "product": {
+    "$oid": "6929b5431ab3ab37172ab79e"
+  },
+  "type": "out",
+  "quantity": 4,
+  "reason": "Damaged",
+  "balanceAfter": 20,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:57:00.342Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:57:00.342Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a2becbd9eeaf0d6864d7"
+  },
+  "product": {
+    "$oid": "6926e5d7fddb8a390dd528ab"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 17,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:58:22.996Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:58:22.996Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a2dbcbd9eeaf0d686b48"
+  },
+  "product": {
+    "$oid": "6929b6ea1ab3ab37172ab7aa"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 30,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:58:51.709Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:58:51.709Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a2fdcbd9eeaf0d6871b9"
+  },
+  "product": {
+    "$oid": "6916ef0fcdf1715f12d18e06"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 14,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T09:59:25.604Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T09:59:25.604Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a369cbd9eeaf0d68782a"
+  },
+  "product": {
+    "$oid": "6946dc070f2e65abb88acccf"
+  },
+  "type": "out",
+  "quantity": 2,
+  "reason": "Damaged",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:01:13.702Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:01:13.702Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a3dfcbd9eeaf0d687e9b"
+  },
+  "product": {
+    "$oid": "6a28201f8f46d483e73bd351"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 1,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:03:11.502Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:03:11.502Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a425cbd9eeaf0d68850c"
+  },
+  "product": {
+    "$oid": "6927263cfddb8a390dd52bc7"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 21,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:04:21.275Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:04:21.275Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a47bcbd9eeaf0d6891e3"
+  },
+  "product": {
+    "$oid": "6916f189cdf1715f12d18e15"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 7,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:05:47.239Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:05:47.239Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a4bfcbd9eeaf0d689854"
+  },
+  "product": {
+    "$oid": "6916f707cdf1715f12d18e3c"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 14,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:06:55.731Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:06:55.731Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a57ccbd9eeaf0d68a52a"
+  },
+  "product": {
+    "$oid": "69120f624267a40c5af70466"
+  },
+  "type": "out",
+  "quantity": 15,
+  "reason": "Damaged",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:10:04.702Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:10:04.702Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a610cbd9eeaf0d68ab9b"
+  },
+  "product": {
+    "$oid": "6926e6e9fddb8a390dd528b1"
+  },
+  "type": "out",
+  "quantity": 13,
+  "reason": "Damaged",
+  "balanceAfter": 27,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:12:32.991Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:12:32.991Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a697cbd9eeaf0d68b20c"
+  },
+  "product": {
+    "$oid": "69299b5b1ab3ab37172ab6ad"
+  },
+  "type": "out",
+  "quantity": 19,
+  "reason": "Damaged",
+  "balanceAfter": 71,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:14:47.238Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:14:47.238Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a7d3cbd9eeaf0d68b8ab"
+  },
+  "product": {
+    "$oid": "69146566d1a458103ca684f0"
+  },
+  "type": "out",
+  "quantity": 4,
+  "reason": "Expired",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:20:03.653Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:20:03.653Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a7f3cbd9eeaf0d68bf1c"
+  },
+  "product": {
+    "$oid": "69146820d1a458103ca684f3"
+  },
+  "type": "out",
+  "quantity": 4,
+  "reason": "Expired",
+  "balanceAfter": 0,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:20:35.444Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:20:35.444Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3a915cbd9eeaf0d6a0492"
+  },
+  "product": {
+    "$oid": "693c4a3b539674bd8da56b13"
+  },
+  "type": "out",
+  "quantity": 11,
+  "reason": "Over counted",
+  "balanceAfter": 14,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:25:25.078Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:25:25.078Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3aa0ccbd9eeaf0d6a0b05"
+  },
+  "product": {
+    "$oid": "69051ef6fea9f7bcd9e97fc6"
+  },
+  "type": "out",
+  "quantity": 120,
+  "reason": "Over counted",
+  "balanceAfter": 37,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:29:32.770Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:29:32.770Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3aaefcbd9eeaf0d6a117b"
+  },
+  "product": {
+    "$oid": "6907bb4e4bf6762018b1aa9a"
+  },
+  "type": "out",
+  "quantity": 113,
+  "reason": "Over counted",
+  "balanceAfter": 43,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:33:19.996Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:33:19.996Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3ac1ccbd9eeaf0d6b5098"
+  },
+  "product": {
+    "$oid": "6916f32ecdf1715f12d18e21"
+  },
+  "type": "out",
+  "quantity": 6,
+  "reason": "Damaged",
+  "balanceAfter": 5,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T10:38:20.522Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T10:38:20.522Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab3b424cbd9eeaf0d6b5762"
+  },
+  "product": {
+    "$oid": "6921790c7a50622fbca1a6e1"
+  },
+  "type": "out",
+  "quantity": 1,
+  "reason": "Damaged",
+  "balanceAfter": 9,
+  "recordedBy": "System",
+  "reference": null,
+  "createdAt": {
+    "$date": "2026-09-23T11:12:36.093Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-23T11:12:36.093Z"
+  },
+  "__v": 0
+}]

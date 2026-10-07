@@ -102,6 +102,7 @@ export function POSView() {
   const [suspendedCarts, setSuspendedCarts] = React.useState<Array<{ id: string; items: CartItem[]; customer: typeof cartCustomer; paymentMode: string; total: number; parkedAt: number }>>([])
   const [showSuspendedCarts, setShowSuspendedCarts] = React.useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
+  const [productCache, setProductCache] = React.useState<ProductRow[]>([])
 
   function suspendCart() {
     if (cart.length === 0) return
@@ -152,6 +153,14 @@ export function POSView() {
     api.get<Customer[]>('/api/customers').then(setCustomers).catch(() => { })
   }, [])
 
+  // Preload ALL products for instant barcode lookup (no network call per scan)
+  React.useEffect(() => {
+    api.get<ProductRow[]>('/api/products').then(res => {
+      setProductCache(Array.isArray(res) ? res : [])
+    }).catch(() => { })
+  }, [])
+
+
   React.useEffect(() => {
     const interval = setInterval(() => {
       const active = document.activeElement as HTMLElement | null
@@ -180,21 +189,53 @@ export function POSView() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [cart.length, canCheckout])
 
-  async function handleBarcodeEnter(e: React.FormEvent) {
+  function handleBarcodeEnter(e: React.FormEvent) {
     e.preventDefault()
     const query = barcode.trim()
     if (!query) return
     setBarcode('')
-    try {
-      const results = await api.get<ProductRow[]>('/api/products', { query: { search: query } })
-      if (results.length === 0) { toast.error(`No product found for "${query}"`); return }
-      if (results.length === 1) { await resolveProductAdd(results[0]); return }
+
+    // Search LOCAL cache — instant, no network call
+    const q = query.toLowerCase()
+    const results = productCache.filter(p =>
+      p.sku?.toLowerCase() === q ||
+      p.barcode?.toLowerCase() === q ||
+      p.sku?.toLowerCase().includes(q) ||
+      p.name?.toLowerCase().includes(q) ||
+      p.barcode?.toLowerCase().includes(q)
+    )
+
+    if (results.length === 1) {
+      resolveProductAdd(results[0])
+      setTimeout(() => barcodeRef.current?.focus(), 50)
+      return
+    }
+    if (results.length > 1) {
       setPickProducts(results)
       setPickProductOpen(true)
-    } catch { }
+      return
+    }
+    // Fallback to API if cache not loaded yet
+    if (productCache.length === 0) {
+      api.get<ProductRow[]>('/api/products', { query: { search: query } })
+        .then(res => {
+          const data = Array.isArray(res) ? res : []
+          if (data.length === 1) resolveProductAdd(data[0])
+          else if (data.length > 1) { setPickProducts(data); setPickProductOpen(true) }
+          else toast.error(`No product found for "${query}"`)
+        }).catch(() => { })
+      return
+    }
+    toast.error(`No product found for "${query}"`)
+    setTimeout(() => barcodeRef.current?.focus(), 50)
   }
 
   async function resolveProductAdd(p: ProductRow) {
+    if ((p.currentStock ?? 0) <= 0) {
+      toast.error(`${p.name} is out of stock`, { description: 'Cannot add to cart' })
+      setTimeout(() => barcodeRef.current?.focus(), 50)
+      return
+    }
     const hasWholesale = p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice
     if (hasWholesale) {
       setWholesaleProduct(p)
@@ -297,7 +338,7 @@ export function POSView() {
 
       {/* Main content */}
       <div className="flex-1 overflow-hidden p-4">
-        <div className="h-full grid lg:grid-cols-[1.4fr_1fr] gap-4 lg:gap-6">
+        <div className="h-full grid lg:grid-cols-[1fr_1.1fr] gap-4 lg:gap-6">
 
           {/* LEFT PANEL */}
           <div className="flex flex-col gap-4 overflow-hidden">
@@ -411,7 +452,7 @@ export function POSView() {
               </div>
 
               {/* Cart items — NUMBERED */}
-              <div className="flex-1 overflow-y-auto custom-scroll px-3 py-2 min-h-[120px]">
+              <div className="flex-1 overflow-y-auto custom-scroll px-3 py-2 min-h-[200px]">
                 {cart.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-full text-center text-sm text-muted-foreground py-8">
                     <ShoppingCart className="h-10 w-10 mb-2 opacity-40" />

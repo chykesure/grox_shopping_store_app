@@ -1,0 +1,126 @@
+[{
+  "_id": {
+    "$oid": "691b3acaf0824ede03cc8463"
+  },
+  "username": "chuks",
+  "email": "chuks",
+  "password": "$2b$10$38g7ssvzu4D.PFI4ng7S.evmfn1AKd1DrpncVPFgJ0vtURf2DVOtG",
+  "role": "Super-Admin",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2025-11-17T15:10:02.397Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T20:38:50.129Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "691d9969a52b0eb003f34ac5"
+  },
+  "username": "sdada",
+  "email": "sdada",
+  "password": "$2b$10$I.3GVrzPigUNTu/du/5U1Oy4AAdthUhXywvf5ecmVfJv25WiMLxkK",
+  "role": "Manager",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2025-11-19T10:18:17.003Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T20:34:19.530Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69810a4027ae9e154b2f0504"
+  },
+  "username": "pascal",
+  "email": "pascal",
+  "password": "$2b$10$WtCA2/0A0FMCe0voXhzdUuvaNauNwDKmUjnqKJjqmW3pn9twV40di",
+  "role": "Manager",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2026-02-02T20:34:08.088Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T20:39:54.122Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69810a6b27ae9e154b2f050b"
+  },
+  "username": "funmith",
+  "email": "funmith",
+  "password": "$2b$10$R126DjCWNrDIV63OBDKmZeUmE78vC64GDYs196xi8VIzjhbrcApNi",
+  "role": "Super-Admin",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2026-02-02T20:34:51.182Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T20:38:31.119Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a1b05997086efd1e111242a"
+  },
+  "username": "joy",
+  "email": "joy",
+  "password": "$2b$10$gFxclStlwv.YUe00S9MYlevZPCQFIgSBZI/Qju7WKgGx2MEb14.Xa",
+  "role": "Cashier",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2026-05-30T15:43:21.168Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-30T15:43:52.787Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a254b962572f1d1b8e0d3b8"
+  },
+  "username": "dorcas",
+  "email": "dorcas",
+  "password": "$2b$10$uzL9zjU.QDMYt.aore/wCOlWB6MD/qmPrRxF2ifrviSUL4DmRGe7W",
+  "role": "Cashier",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2026-06-07T10:44:38.089Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-07T10:44:52.052Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a37b28e164871ac7df62eb7"
+  },
+  "username": "bola",
+  "email": "bola",
+  "password": "$2b$10$BNzKfJCVnKwIBZT/7MRIfOn1LBP5ThFBShJfk8YRM0Cblp947MqzO",
+  "role": "Super-Admin",
+  "status": "Active",
+  "forcePasswordChange": false,
+  "createdAt": {
+    "$date": "2026-06-21T09:44:46.761Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-21T09:45:01.605Z"
+  },
+  "__v": 0
+}]

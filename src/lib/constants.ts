@@ -253,7 +253,6 @@ export const POS_NAV: NavGroup[] = [
       { id: 'hr', label: 'Human Resources', icon: 'UserCog', permission: PERMISSIONS.ERP_HR },
       { id: 'assets', label: 'Assets', icon: 'Building2', permission: PERMISSIONS.ERP_ASSETS },
       { id: 'data', label: 'Data Management', icon: 'Database', permission: PERMISSIONS.ERP_DATA },
-      { id: 'data-import-zip', label: 'Bulk Data Import', icon: 'Database', href: '/data-import-zip' },
     ],
   },
   {

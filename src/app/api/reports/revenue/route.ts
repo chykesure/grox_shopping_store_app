@@ -43,8 +43,10 @@ export async function GET(req: NextRequest) {
     const dailyMap = new Map<string, { sales: number; returns: number; profit: number }>()
 
     for (const s of sales) {
-      // Only count COMPLETED or PARTIALLY_RETURNED toward revenue
-      if (s.status !== 'COMPLETED' && s.status !== 'PARTIALLY_RETURNED') continue
+      // Only count COMPLETED or PARTIALLY_RETURNED toward revenue.
+      // Case-insensitive — legacy MongoDB sales used "completed" (lowercase).
+      const status = (s.status || '').toUpperCase()
+      if (status !== 'COMPLETED' && status !== 'PARTIALLY_RETURNED') continue
 
       totalSales += s.total
 

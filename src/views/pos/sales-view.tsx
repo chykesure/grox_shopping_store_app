@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import {
   ShoppingCart, Search, Download, ChevronLeft, ChevronRight,
   Calendar, AlertCircle, RefreshCw, Receipt as ReceiptIcon, Eye,
-  TrendingUp, Receipt, Wallet, Package2,
+  TrendingUp, TrendingDown, Receipt, Wallet, Package2, DollarSign, Percent,
   Banknote, Smartphone, Landmark, CreditCard, ArrowLeftRight,
   Wine, Coffee, Cookie, Milk, Tag,
 } from 'lucide-react'
@@ -53,6 +53,8 @@ interface SaleRow {
   subtotal: number
   discount: number
   total: number
+  cost: number
+  profit: number
   paymentMode: PaymentMode
   customerId: string | null
   customerName: string | null
@@ -73,6 +75,8 @@ interface SalesResponse {
     totalTransactions: number
     avgOrder: number
     totalItemsSold: number
+    totalCost: number
+    totalProfit: number
   }
 }
 
@@ -117,7 +121,7 @@ export function SalesView() {
   const [page, setPage] = React.useState(1)
   const [loading, setLoading] = React.useState(true)
   const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
-  const [stats, setStats] = React.useState({ totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0 })
+  const [stats, setStats] = React.useState({ totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
 
   // Filters
   const [startDate, setStartDate] = React.useState('2025-11-01')
@@ -150,8 +154,8 @@ export function SalesView() {
       const res = await api.get<SalesResponse>('/api/sales', { query })
       setSales(res.items || [])
       setTotal(res.total)
-      setStats(res.stats || { totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0 })
-    } catch {} finally { setLoading(false) }
+      setStats(res.stats || { totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
+    } catch { } finally { setLoading(false) }
   }, [page, startDate, endDate, paymentMode, search])
 
   React.useEffect(() => { if (canView) fetchSales() }, [fetchSales, canView])
@@ -189,12 +193,14 @@ export function SalesView() {
   return (
     <div className="space-y-4">
       {/* Summary cards — server-side stats */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {[
           { label: 'Total Sales', value: formatNGN(stats.totalSales), icon: TrendingUp, color: 'text-emerald-500' },
           { label: 'Transactions', value: formatNumber(stats.totalTransactions), icon: Receipt, color: 'text-violet-500' },
           { label: 'Avg. Order', value: formatNGN(stats.avgOrder), icon: Wallet, color: 'text-blue-500' },
           { label: 'Items Sold', value: formatNumber(stats.totalItemsSold), icon: Package2, color: 'text-amber-500' },
+          { label: 'Total Cost', value: formatNGN(stats.totalCost || 0), icon: TrendingDown, color: 'text-rose-500' },
+          { label: 'Total Profit', value: formatNGN(stats.totalProfit || 0), icon: DollarSign, color: 'text-emerald-500' },
         ].map((kpi, i) => (
           <motion.div key={kpi.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <Card>
@@ -211,6 +217,8 @@ export function SalesView() {
       </div>
 
       {/* Filters */}
+
+
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-col lg:flex-row gap-3 lg:items-center">
@@ -284,7 +292,9 @@ export function SalesView() {
                   <TableHead className="hidden md:table-cell">Customer</TableHead>
                   <TableHead className="hidden lg:table-cell">Cashier</TableHead>
                   <TableHead className="text-center hidden sm:table-cell">Items</TableHead>
+                  <TableHead className="text-right hidden lg:table-cell">Cost</TableHead>
                   <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right hidden lg:table-cell">Profit</TableHead>
                   <TableHead>Payment</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">View</TableHead>
@@ -302,7 +312,9 @@ export function SalesView() {
                       <TableCell className="hidden md:table-cell text-sm">{s.customerName || 'Walk-in'}</TableCell>
                       <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">{s.cashierName || '—'}</TableCell>
                       <TableCell className="text-center hidden sm:table-cell"><Badge variant="outline" className="text-[10px]">{s.items?.length || 0}</Badge></TableCell>
+                      <TableCell className="text-right hidden lg:table-cell text-xs text-rose-500/80">{formatNGN(s.cost || 0)}</TableCell>
                       <TableCell className="text-right font-semibold">{formatNGN(s.total)}</TableCell>
+                      <TableCell className={`text-right hidden lg:table-cell text-xs font-medium ${(s.profit || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>{formatNGN(s.profit || 0)}</TableCell>
                       <TableCell><div className="flex items-center gap-1"><PayIcon className="h-3 w-3 text-muted-foreground" /><span className="text-xs">{s.paymentMode}</span></div></TableCell>
                       <TableCell><Badge variant="outline" className={`text-[10px] ${statusColor}`}>{(s.status || '').replace(/_/g, ' ')}</Badge></TableCell>
                       <TableCell className="text-right">
@@ -405,7 +417,9 @@ export function SalesView() {
                 <div className="space-y-1 text-sm">
                   <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{formatNGN(selectedSale.subtotal)}</span></div>
                   {selectedSale.discount > 0 && <div className="flex justify-between text-rose-500"><span>Discount</span><span>-{formatNGN(selectedSale.discount)}</span></div>}
-                  <div className="flex justify-between text-base font-bold pt-1"><span>Total</span><span className="text-primary">{formatNGN(selectedSale.total)}</span></div>
+                  <div className="flex justify-between pt-1 border-t border-border/40"><span className="text-muted-foreground">Cost (COGS)</span><span className="text-rose-500">{formatNGN(selectedSale.cost || 0)}</span></div>
+                  <div className="flex justify-between text-base font-bold pt-1 border-t border-border/40"><span>Total</span><span className="text-primary">{formatNGN(selectedSale.total)}</span></div>
+                  <div className="flex justify-between text-base font-bold pt-1"><span className={(selectedSale.profit || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}>Profit</span><span className={(selectedSale.profit || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}>{formatNGN(selectedSale.profit || 0)}</span></div>
                 </div>
 
                 {selectedSale.note && (

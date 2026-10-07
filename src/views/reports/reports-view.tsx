@@ -9,6 +9,7 @@ import {
   BarChart3, Download, FileSpreadsheet, TrendingUp, TrendingDown,
   Package, DollarSign, Wallet, Percent, AlertCircle, Loader2,
   Calendar, Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ArrowUp, ArrowDown,
+  Eye, Receipt as ReceiptIcon, Info, Filter, Search,
 } from 'lucide-react'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid,
@@ -27,26 +28,33 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
+import {
+  Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
+} from '@/components/ui/sheet'
 import { api } from '@/lib/fetcher'
 import { useAuth } from '@/components/auth-provider'
 import {
   formatNGN, formatNGNCompact, formatDate, formatNumber,
   PERMISSIONS, hasPermission,
 } from '@/lib/constants'
-import type { PaymentMode, SaleStatus } from '@/lib/types'
+import type { PaymentMode, SaleStatus, SaleItem } from '@/lib/types'
 
 interface SaleRow {
   id: string
   invoiceNumber: string
-  items: Array<{ productName: string; quantity: number; price: number; subtotal: number; type: string; packCount?: number }>
+  items: SaleItem[]
   subtotal: number
   discount: number
   total: number
   paymentMode: PaymentMode
+  customerId: string | null
   customerName: string | null
+  cashierId: string | null
   cashierName: string | null
   status: SaleStatus
+  note: string | null
   createdAt: string
+  updatedAt?: string
 }
 
 interface TopProductRow {
@@ -116,51 +124,63 @@ export function ReportsView({ initialTab }: ReportsViewProps) {
 }
 
 // ===== Sales Report =====
+// Mirrors the Sales History view (src/views/pos/sales-view.tsx) exactly:
+// uses /api/sales (paginated), same filters, same Sheet drawer, same rendering.
+// Whatever works in Sales History, works here.
 function SalesReportTab() {
-  const [data, setData] = React.useState<{ totalSales: number; totalTransactions: number; averageOrderValue: number; items: SaleRow[] } | null>(null)
+  const [sales, setSales] = React.useState<SaleRow[]>([])
+  const [total, setTotal] = React.useState(0)
+  const [page, setPage] = React.useState(1)
   const [loading, setLoading] = React.useState(true)
-  // Default startDate to Nov 1, 2025 — earliest sale in the system (first day of operation)
-  // so the report shows ALL sales by default, not just today's.
+  const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
+
+  // Filters — default to Nov 1, 2025 (earliest sale) so user sees ALL history by default
   const [startDate, setStartDate] = React.useState('2025-11-01')
   const [endDate, setEndDate] = React.useState('')
-  const [paymentMode, setPaymentMode] = React.useState('ALL')
-  // Sort + pagination state — default to OLDEST first so INV-00001 shows at top
-  const [sortOrder, setSortOrder] = React.useState<'oldest' | 'newest'>('oldest')
-  const [page, setPage] = React.useState(1)
+  const [paymentMode, setPaymentMode] = React.useState<string>('ALL')
+  const [search, setSearch] = React.useState('')
+
   const PAGE_SIZE = 25
 
-  const fetch = React.useCallback(() => {
+  const fetchSales = React.useCallback(async () => {
     setLoading(true)
-    const query: Record<string, string> = {}
-    if (startDate) query.startDate = startDate
-    if (endDate) query.endDate = endDate
-    if (paymentMode !== 'ALL') query.paymentMode = paymentMode
-    api.get<{ totalSales: number; totalTransactions: number; averageOrderValue: number; items: SaleRow[] }>('/api/reports/sales', { query })
-      .then(setData)
-      .finally(() => setLoading(false))
-      .catch(() => setLoading(false))
-  }, [startDate, endDate, paymentMode])
+    try {
+      const query: Record<string, string | number | undefined> = {
+        page,
+        limit: PAGE_SIZE,
+      }
+      if (startDate) query.startDate = startDate
+      if (endDate) query.endDate = endDate
+      if (paymentMode && paymentMode !== 'ALL') query.paymentMode = paymentMode
+      const res = await api.get<{ items: SaleRow[]; total: number; page: number; limit: number }>('/api/sales', { query })
+      setSales(res.items)
+      setTotal(res.total)
+    } catch {
+      // toast handled by fetcher
+    } finally {
+      setLoading(false)
+    }
+  }, [page, startDate, endDate, paymentMode])
 
-  React.useEffect(() => { fetch() }, [fetch])
+  React.useEffect(() => { fetchSales() }, [fetchSales])
 
-  // Reset to page 1 whenever sort order changes
-  React.useEffect(() => { setPage(1) }, [sortOrder, startDate, endDate, paymentMode])
+  // Client-side search filter (invoice number / customer / cashier)
+  const filtered = React.useMemo(() => {
+    if (!search.trim()) return sales
+    const q = search.toLowerCase()
+    return sales.filter(
+      (s) =>
+        s.invoiceNumber.toLowerCase().includes(q) ||
+        (s.customerName || '').toLowerCase().includes(q) ||
+        (s.cashierName || '').toLowerCase().includes(q),
+    )
+  }, [sales, search])
 
-  function clearFilters() {
-    setStartDate('2025-11-01')
-    setEndDate('')
-    setPaymentMode('ALL')
-    setSortOrder('oldest')
-    setPage(1)
-  }
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   function exportCSV() {
-    if (!data) return
-    const sorted = sortOrder === 'oldest'
-      ? [...data.items].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-      : data.items
     const headers = ['Invoice', 'Date', 'Customer', 'Cashier', 'Items', 'Subtotal', 'Discount', 'Total', 'Payment', 'Status']
-    const rows = sorted.map((s) => [
+    const rows = filtered.map((s) => [
       s.invoiceNumber,
       new Date(s.createdAt).toISOString(),
       s.customerName || 'Walk-in',
@@ -172,7 +192,9 @@ function SalesReportTab() {
       s.paymentMode,
       s.status,
     ])
-    const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
+    const csv = [headers, ...rows]
+      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+      .join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -180,24 +202,16 @@ function SalesReportTab() {
     a.download = `grox-sales-report-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
-    toast.success(`Exported ${rows.length} row(s)`)
+    toast.success(`Exported ${rows.length} sale(s) to CSV`)
   }
 
-  // Compute displayed rows — sort + paginate client-side
-  const sortedItems = React.useMemo(() => {
-    if (!data) return []
-    const items = [...data.items]
-    items.sort((a, b) => {
-      const da = new Date(a.createdAt).getTime()
-      const db2 = new Date(b.createdAt).getTime()
-      return sortOrder === 'oldest' ? da - db2 : db2 - da
-    })
-    return items
-  }, [data, sortOrder])
-
-  const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE))
-  const currentPage = Math.min(page, totalPages)
-  const pageItems = sortedItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const STATUS_COLORS: Record<string, string> = {
+    COMPLETED: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30',
+    CANCELLED: 'bg-rose-500/15 text-rose-500 border-rose-500/30',
+    PENDING: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+    PARTIALLY_RETURNED: 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+    FULLY_REFUNDED: 'bg-blue-500/15 text-blue-500 border-blue-500/30',
+  }
 
   return (
     <div className="space-y-4">
@@ -205,21 +219,21 @@ function SalesReportTab() {
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
-            <div className="flex-1 grid sm:grid-cols-4 gap-3">
+            <div className="flex-1 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Start date</Label>
-                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-9 text-sm" />
+                <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">End date</Label>
-                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-9 text-sm" />
+                <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Payment mode</Label>
-                <Select value={paymentMode} onValueChange={setPaymentMode}>
+                <Select value={paymentMode} onValueChange={(v) => { setPaymentMode(v); setPage(1) }}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">All</SelectItem>
+                    <SelectItem value="ALL">All modes</SelectItem>
                     <SelectItem value="CASH">Cash</SelectItem>
                     <SelectItem value="MOBILE_MONEY">Mobile Money</SelectItem>
                     <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
@@ -230,21 +244,23 @@ function SalesReportTab() {
                 </Select>
               </div>
               <div>
-                <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Sort order</Label>
-                <Select value={sortOrder} onValueChange={(v) => setSortOrder(v as 'oldest' | 'newest')}>
-                  <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="oldest">Oldest first (INV-00001 → latest)</SelectItem>
-                    <SelectItem value="newest">Newest first (latest → INV-00001)</SelectItem>
-                  </SelectContent>
-                </Select>
+                <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Search</Label>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Invoice / customer / cashier"
+                    className="pl-8 h-9 text-sm"
+                  />
+                </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={clearFilters}>
-                Reset
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={fetchSales}>
+                <Filter className="h-3.5 w-3.5" /> Refresh
               </Button>
-              <Button variant="outline" size="sm" onClick={exportCSV} disabled={!data || data.items.length === 0}>
+              <Button variant="outline" size="sm" onClick={exportCSV} disabled={filtered.length === 0}>
                 <Download className="h-3.5 w-3.5" /> Export CSV
               </Button>
             </div>
@@ -252,42 +268,25 @@ function SalesReportTab() {
         </CardContent>
       </Card>
 
-      {/* KPIs */}
-      {loading ? (
-        <div className="grid sm:grid-cols-3 gap-3">
-          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
-        </div>
-      ) : data ? (
-        <div className="grid sm:grid-cols-3 gap-3">
-          <KpiCard icon={<DollarSign className="h-4 w-4" />} label="Total Sales" value={formatNGN(data.totalSales)} color="text-emerald-500" />
-          <KpiCard icon={<ShoppingCart className="h-4 w-4" />} label="Transactions" value={formatNumber(data.totalTransactions)} color="text-violet-500" />
-          <KpiCard icon={<TrendingUp className="h-4 w-4" />} label="Avg. Order" value={formatNGN(data.averageOrderValue)} color="text-amber-500" />
-        </div>
-      ) : null}
-
-      {/* Sales table */}
+      {/* Table */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Sales Detail</CardTitle>
-            {data && (
-              <div className="text-xs text-muted-foreground">
-                Showing <span className="font-semibold text-foreground">{(currentPage - 1) * PAGE_SIZE + 1}</span>
-                {' '}–{' '}
-                <span className="font-semibold text-foreground">{Math.min(currentPage * PAGE_SIZE, sortedItems.length)}</span>
-                {' '}of <span className="font-semibold text-foreground">{sortedItems.length.toLocaleString()}</span> sales
-              </div>
-            )}
+            <CardTitle className="text-base flex items-center gap-2">
+              <ShoppingCart className="h-4 w-4" /> Sales
+              <Badge variant="secondary" className="text-[10px] font-mono">{total} total</Badge>
+            </CardTitle>
           </div>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
-            <div className="space-y-1 p-4">
-              {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-10 rounded" />)}
+            <div className="space-y-2 p-4">
+              {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-12 rounded-md" />)}
             </div>
-          ) : !data || data.items.length === 0 ? (
-            <div className="text-center py-12 text-sm text-muted-foreground">
-              No sales in this period.
+          ) : filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center text-sm text-muted-foreground">
+              <ReceiptIcon className="h-10 w-10 mb-2 opacity-40" />
+              No sales match your filters.
             </div>
           ) : (
             <>
@@ -298,70 +297,174 @@ function SalesReportTab() {
                     <TableHead>Date</TableHead>
                     <TableHead className="hidden md:table-cell">Customer</TableHead>
                     <TableHead className="hidden md:table-cell">Cashier</TableHead>
-                    <TableHead className="text-right">Items</TableHead>
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead>Mode</TableHead>
                     <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {pageItems.map((s) => (
-                    <TableRow key={s.id}>
+                  {filtered.map((s, i) => (
+                    <motion.tr
+                      key={s.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: Math.min(i * 0.02, 0.2) }}
+                      className="cursor-pointer hover:bg-accent/40"
+                      onClick={() => setSelectedSale(s)}
+                    >
                       <TableCell className="font-mono text-xs">{s.invoiceNumber}</TableCell>
                       <TableCell className="text-xs">{formatDate(s.createdAt)}</TableCell>
                       <TableCell className="hidden md:table-cell text-sm">{s.customerName || 'Walk-in'}</TableCell>
                       <TableCell className="hidden md:table-cell text-sm">{s.cashierName || '-'}</TableCell>
-                      <TableCell className="text-right text-xs">{s.items.length}</TableCell>
                       <TableCell className="text-right font-semibold">{formatNGN(s.total)}</TableCell>
                       <TableCell><Badge variant="outline" className="text-[10px]">{s.paymentMode}</Badge></TableCell>
                       <TableCell>
-                        <Badge variant="outline" className="text-[10px]">{s.status.replace(/_/g, ' ')}</Badge>
+                        <Badge variant="outline" className={`text-[10px] ${STATUS_COLORS[s.status] || ''}`}>
+                          {s.status.replace(/_/g, ' ')}
+                        </Badge>
                       </TableCell>
-                    </TableRow>
+                    </motion.tr>
                   ))}
                 </TableBody>
               </Table>
 
-              {/* Pagination controls */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between p-4 border-t border-border/40">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage(Math.max(1, currentPage - 1))}
-                    disabled={currentPage === 1}
-                  >
-                    <ChevronLeft className="h-3.5 w-3.5" /> Previous
-                  </Button>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span>Page</span>
-                    <Input
-                      type="number"
-                      min={1}
-                      max={totalPages}
-                      value={currentPage}
-                      onChange={(e) => {
-                        const v = parseInt(e.target.value, 10)
-                        if (!Number.isNaN(v)) setPage(Math.min(Math.max(1, v), totalPages))
-                      }}
-                      className="h-8 w-16 text-center"
-                    />
-                    <span>of {totalPages.toLocaleString()}</span>
+              {/* Pagination */}
+              {total > PAGE_SIZE && (
+                <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
+                  <div className="text-xs text-muted-foreground">
+                    Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
-                    disabled={currentPage === totalPages}
-                  >
-                    Next <ChevronRight className="h-3.5 w-3.5" />
-                  </Button>
+                  <div className="flex gap-1">
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-7 w-7"
+                      disabled={page === 1}
+                      onClick={() => setPage(page - 1)}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </Button>
+                    <div className="flex items-center px-2 text-xs">
+                      {page} / {totalPages}
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-7 w-7"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </div>
               )}
             </>
           )}
         </CardContent>
       </Card>
+
+      {/* Detail drawer — VERBATIM COPY of the Sales History drawer pattern.
+          Whatever product names Sales History shows, this drawer shows too. */}
+      <Sheet open={!!selectedSale} onOpenChange={(o) => !o && setSelectedSale(null)}>
+        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+          {selectedSale && (
+            <>
+              <SheetHeader>
+                <SheetTitle className="flex items-center gap-2">
+                  <ReceiptIcon className="h-4 w-4" />
+                  {selectedSale.invoiceNumber}
+                </SheetTitle>
+                <SheetDescription>
+                  {formatDate(selectedSale.createdAt)}
+                </SheetDescription>
+              </SheetHeader>
+              <div className="px-4 pb-6 space-y-4">
+                {/* Meta */}
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <div className="text-[10px] uppercase text-muted-foreground">Customer</div>
+                    <div className="font-medium">{selectedSale.customerName || 'Walk-in'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-muted-foreground">Cashier</div>
+                    <div className="font-medium">{selectedSale.cashierName || '-'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-muted-foreground">Payment</div>
+                    <div className="font-medium">{selectedSale.paymentMode}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-muted-foreground">Status</div>
+                    <Badge variant="outline" className={`text-[10px] ${STATUS_COLORS[selectedSale.status] || ''}`}>
+                      {selectedSale.status.replace(/_/g, ' ')}
+                    </Badge>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground mb-2">Items</div>
+                  <div className="rounded-md border border-border/40 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Product</TableHead>
+                          <TableHead className="text-right">Qty</TableHead>
+                          <TableHead className="text-right">Price</TableHead>
+                          <TableHead className="text-right">Subtotal</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {selectedSale.items.map((it, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              <div className="text-sm">{it.productName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{it.sku}</div>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {it.type === 'WHOLESALE' && it.packCount
+                                ? `${it.packCount}×${(it.quantity / it.packCount).toFixed(0)}`
+                                : it.quantity}
+                            </TableCell>
+                            <TableCell className="text-right">{formatNGN(it.price)}</TableCell>
+                            <TableCell className="text-right font-medium">{formatNGN(it.subtotal)}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+
+                {/* Totals */}
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span>{formatNGN(selectedSale.subtotal)}</span>
+                  </div>
+                  {selectedSale.discount > 0 && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Discount</span>
+                      <span>-{formatNGN(selectedSale.discount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-base font-bold pt-1">
+                    <span>Total</span>
+                    <span className="text-primary">{formatNGN(selectedSale.total)}</span>
+                  </div>
+                </div>
+
+                {selectedSale.note && (
+                  <div className="rounded-md bg-muted/40 p-3 text-xs">
+                    <div className="text-[10px] uppercase text-muted-foreground mb-1">Note</div>
+                    {selectedSale.note}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }
@@ -388,6 +491,27 @@ function TopProductsTab() {
 
   React.useEffect(() => { fetch() }, [fetch])
 
+  // Summary stats for the KPI row
+  const stats = React.useMemo(() => {
+    if (data.length === 0) return { totalProducts: 0, totalQty: 0, totalRevenue: 0, avgRevPerProduct: 0 }
+    const totalQty = data.reduce((s, p) => s + p.totalQuantity, 0)
+    const totalRevenue = data.reduce((s, p) => s + p.totalRevenue, 0)
+    return {
+      totalProducts: data.length,
+      totalQty,
+      totalRevenue,
+      avgRevPerProduct: data.length > 0 ? totalRevenue / data.length : 0,
+    }
+  }, [data])
+
+  // Sorted views for the two charts
+  const byQuantity = React.useMemo(() => {
+    return [...data].sort((a, b) => b.totalQuantity - a.totalQuantity).slice(0, 15)
+  }, [data])
+  const byRevenue = React.useMemo(() => {
+    return [...data].sort((a, b) => b.totalRevenue - a.totalRevenue).slice(0, 15)
+  }, [data])
+
   function exportCSV() {
     const headers = ['Rank', 'Product', 'Qty Sold', 'Revenue', 'Transactions']
     const rows = data.map((p, i) => [i + 1, p.productName, p.totalQuantity, p.totalRevenue.toFixed(2), p.transactionCount])
@@ -403,8 +527,6 @@ function TopProductsTab() {
   }
 
   function exportExcel() {
-    // Build an .xlsx-compatible minimal XML Spreadsheet format (no external dep needed)
-    // or fall back to CSV with .xls extension
     const headers = ['Rank', 'Product', 'Qty Sold', 'Revenue', 'Transactions']
     const rows = data.map((p, i) => [i + 1, p.productName, p.totalQuantity, p.totalRevenue.toFixed(2), p.transactionCount])
     const csv = [headers, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')
@@ -420,6 +542,24 @@ function TopProductsTab() {
 
   return (
     <div className="space-y-4">
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10">
+            <Crown className="h-4 w-4 text-amber-500" />
+          </div>
+          <div>
+            <h3 className="text-base font-semibold tracking-tight">Top Products</h3>
+            <p className="text-[11px] text-muted-foreground">Best-selling products by quantity and revenue</p>
+          </div>
+        </div>
+        {!loading && data.length > 0 && (
+          <Badge variant="secondary" className="text-[10px] font-mono">
+            {stats.totalProducts} products · {formatNumber(stats.totalQty)} units · {formatNGNCompact(stats.totalRevenue)}
+          </Badge>
+        )}
+      </div>
+
       {/* Filters */}
       <Card>
         <CardContent className="p-4">
@@ -458,51 +598,200 @@ function TopProductsTab() {
         </CardContent>
       </Card>
 
-      {/* Top products bar chart */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Revenue by Product</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <Skeleton className="h-72 rounded" />
-          ) : data.length === 0 ? (
-            <div className="text-center py-12 text-sm text-muted-foreground">
-              No data for this period.
+      {/* KPI summary cards */}
+      {loading ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+        </div>
+      ) : data.length > 0 ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <KpiCard icon={<Package className="h-4 w-4" />} label="Products" value={formatNumber(stats.totalProducts)} color="text-violet-500" />
+          <KpiCard icon={<TrendingUp className="h-4 w-4" />} label="Units Sold" value={formatNumber(stats.totalQty)} color="text-emerald-500" />
+          <KpiCard icon={<DollarSign className="h-4 w-4" />} label="Total Revenue" value={formatNGNCompact(stats.totalRevenue)} color="text-amber-500" />
+          <KpiCard icon={<Percent className="h-4 w-4" />} label="Avg / Product" value={formatNGNCompact(stats.avgRevPerProduct)} color="text-primary" />
+        </div>
+      ) : null}
+
+      {/* Two crypto-style area charts side-by-side (stacked on mobile) */}
+      <div className="grid lg:grid-cols-2 gap-4">
+        {/* Chart 1: Quantity Sold (crypto-style area chart with gradient fill) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <TrendingUp className="h-4 w-4 text-violet-500" />
+                  Quantity Sold
+                </CardTitle>
+                <CardDescription className="text-xs">Top 15 products by units sold</CardDescription>
+              </div>
+              <Badge variant="outline" className="text-[10px] font-mono border-violet-500/30 text-violet-500">
+                QTY
+              </Badge>
             </div>
-          ) : (
-            <ResponsiveContainer width="100%" height={320}>
-              <BarChart data={data.slice(0, 15).map((p) => ({
-                name: p.productName.length > 12 ? p.productName.slice(0, 12) + '…' : p.productName,
-                revenue: p.totalRevenue,
-              }))} layout="vertical" margin={{ left: 30 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" horizontal={false} />
-                <XAxis type="number" stroke="oklch(0.65 0.015 250)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatNGNCompact(v).replace('₦', '')} />
-                <YAxis type="category" dataKey="name" stroke="oklch(0.65 0.015 250)" fontSize={11} tickLine={false} axisLine={false} width={90} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'oklch(0.17 0.018 250)',
-                    border: '1px solid oklch(0.25 0.018 250)',
-                    borderRadius: '0.5rem',
-                    color: 'oklch(0.95 0.005 250)',
-                  }}
-                  formatter={(v: number) => formatNGN(v)}
-                />
-                <Bar dataKey="revenue" radius={[0, 4, 4, 0]}>
-                  {data.slice(0, 15).map((_, i) => (
-                    <Cell key={i} fill={i === 0 ? 'oklch(0.65 0.24 295)' : 'oklch(0.6 0.18 295 / 0.5)'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          )}
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Skeleton className="h-72 rounded" />
+            ) : byQuantity.length === 0 ? (
+              <div className="text-center py-12 text-sm text-muted-foreground">
+                No data for this period.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <AreaChart
+                  data={byQuantity.map((p, i) => ({
+                    name: p.productName.length > 10 ? `${i + 1}. ${p.productName.slice(0, 10)}…` : `${i + 1}. ${p.productName}`,
+                    quantity: p.totalQuantity,
+                    fullName: p.productName,
+                  }))}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 60 }}
+                >
+                  <defs>
+                    <linearGradient id="qtyGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="oklch(0.65 0.24 295)" stopOpacity={0.5} />
+                      <stop offset="50%" stopColor="oklch(0.65 0.24 295)" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="oklch(0.65 0.24 295)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.08)" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    stroke="oklch(0.65 0.015 250)"
+                    fontSize={10}
+                    tickLine={false}
+                    axisLine={false}
+                    angle={-35}
+                    textAnchor="end"
+                    height={70}
+                    interval={0}
+                  />
+                  <YAxis
+                    stroke="oklch(0.65 0.015 250)"
+                    fontSize={10}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => formatNumber(v)}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'oklch(0.17 0.018 250)',
+                      border: '1px solid oklch(0.25 0.018 250)',
+                      borderRadius: '0.5rem',
+                      color: 'oklch(0.95 0.005 250)',
+                      fontSize: '12px',
+                    }}
+                    formatter={(v: number, _n: string, props: any) => [formatNumber(v) + ' units', props?.payload?.fullName || 'Qty Sold']}
+                    labelFormatter={(_label: any, payload: any) => payload?.[0]?.payload?.fullName || _label}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="quantity"
+                    stroke="oklch(0.65 0.24 295)"
+                    strokeWidth={2.5}
+                    fill="url(#qtyGradient)"
+                    dot={{ r: 3, fill: 'oklch(0.65 0.24 295)', stroke: 'oklch(0.17 0.018 250)', strokeWidth: 1.5 }}
+                    activeDot={{ r: 5, fill: 'oklch(0.7 0.24 295)', stroke: 'oklch(0.17 0.018 250)', strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Chart 2: Revenue (crypto-style area chart with green gradient) */}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <DollarSign className="h-4 w-4 text-emerald-500" />
+                  Revenue Generated
+                </CardTitle>
+                <CardDescription className="text-xs">Top 15 products by revenue</CardDescription>
+              </div>
+              <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/30 text-emerald-500">
+                NGN
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {loading ? (
+              <Skeleton className="h-72 rounded" />
+            ) : byRevenue.length === 0 ? (
+              <div className="text-center py-12 text-sm text-muted-foreground">
+                No data for this period.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <AreaChart
+                  data={byRevenue.map((p, i) => ({
+                    name: p.productName.length > 10 ? `${i + 1}. ${p.productName.slice(0, 10)}…` : `${i + 1}. ${p.productName}`,
+                    revenue: p.totalRevenue,
+                    fullName: p.productName,
+                  }))}
+                  margin={{ top: 10, right: 10, left: -10, bottom: 60 }}
+                >
+                  <defs>
+                    <linearGradient id="revGradient" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="oklch(0.72 0.18 162)" stopOpacity={0.5} />
+                      <stop offset="50%" stopColor="oklch(0.72 0.18 162)" stopOpacity={0.2} />
+                      <stop offset="95%" stopColor="oklch(0.72 0.18 162)" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.08)" vertical={false} />
+                  <XAxis
+                    dataKey="name"
+                    stroke="oklch(0.65 0.015 250)"
+                    fontSize={10}
+                    tickLine={false}
+                    axisLine={false}
+                    angle={-35}
+                    textAnchor="end"
+                    height={70}
+                    interval={0}
+                  />
+                  <YAxis
+                    stroke="oklch(0.65 0.015 250)"
+                    fontSize={10}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => formatNGNCompact(v).replace('₦', '')}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'oklch(0.17 0.018 250)',
+                      border: '1px solid oklch(0.25 0.018 250)',
+                      borderRadius: '0.5rem',
+                      color: 'oklch(0.95 0.005 250)',
+                      fontSize: '12px',
+                    }}
+                    formatter={(v: number, _n: string, props: any) => [formatNGN(v), props?.payload?.fullName || 'Revenue']}
+                    labelFormatter={(_label: any, payload: any) => payload?.[0]?.payload?.fullName || _label}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="oklch(0.72 0.18 162)"
+                    strokeWidth={2.5}
+                    fill="url(#revGradient)"
+                    dot={{ r: 3, fill: 'oklch(0.72 0.18 162)', stroke: 'oklch(0.17 0.018 250)', strokeWidth: 1.5 }}
+                    activeDot={{ r: 5, fill: 'oklch(0.78 0.18 162)', stroke: 'oklch(0.17 0.018 250)', strokeWidth: 2 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Table */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Top Products</CardTitle>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Crown className="h-4 w-4 text-amber-500" />
+            Top Products Ranking
+          </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
@@ -526,11 +815,19 @@ function TopProductsTab() {
               </TableHeader>
               <TableBody>
                 {data.map((p, i) => (
-                  <TableRow key={p.productId}>
+                  <TableRow key={p.productId || `rank-${i}`} className={i < 3 ? 'bg-muted/20' : ''}>
                     <TableCell>
                       {i === 0 ? (
                         <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30">
                           <Crown className="h-3 w-3" /> #1
+                        </Badge>
+                      ) : i === 1 ? (
+                        <Badge className="bg-slate-400/15 text-slate-300 border-slate-400/30">
+                          #2
+                        </Badge>
+                      ) : i === 2 ? (
+                        <Badge className="bg-orange-700/15 text-orange-500 border-orange-700/30">
+                          #3
                         </Badge>
                       ) : (
                         <span className="font-mono text-xs text-muted-foreground">#{i + 1}</span>
@@ -551,13 +848,16 @@ function TopProductsTab() {
   )
 }
 
+
+// ===== Revenue Analytics =====
 // ===== Revenue Analytics =====
 function RevenueTab() {
   const [data, setData] = React.useState<RevenueMetrics | null>(null)
   const [loading, setLoading] = React.useState(true)
-  // Default startDate to Nov 1, 2025 (earliest sale) so the report covers ALL historical data
   const [startDate, setStartDate] = React.useState('2025-11-01')
   const [endDate, setEndDate] = React.useState('')
+  const [page, setPage] = React.useState(1)
+  const PAGE_SIZE = 20
 
   const fetch = React.useCallback(() => {
     setLoading(true)
@@ -572,9 +872,47 @@ function RevenueTab() {
 
   React.useEffect(() => { fetch() }, [fetch])
 
+  // Quick filter buttons
+  function setQuickFilter(period: string) {
+    const now = new Date()
+    let start = ''
+    let end = ''
+    switch (period) {
+      case 'today':
+        start = now.toISOString().slice(0, 10)
+        break
+      case 'week':
+        start = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10)
+        break
+      case 'month':
+        start = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
+        break
+      case '2months':
+        start = new Date(now.getTime() - 60 * 86400000).toISOString().slice(0, 10)
+        break
+    }
+    setStartDate(start)
+    setEndDate(end)
+  }
+
+  // Check which quick filter is active
+  const activeFilter = React.useMemo(() => {
+    const now = new Date()
+    const today = now.toISOString().slice(0, 10)
+    const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10)
+    const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
+    const twoMonthsAgo = new Date(now.getTime() - 60 * 86400000).toISOString().slice(0, 10)
+    if (startDate === today && endDate === '') return 'today'
+    if (startDate === weekAgo && endDate === '') return 'week'
+    if (startDate === monthAgo && endDate === '') return 'month'
+    if (startDate === twoMonthsAgo && endDate === '') return '2months'
+    return ''
+  }, [startDate, endDate])
+
   const metricMap = React.useMemo(() => {
     const map: Record<string, number> = {}
-    data?.metrics.forEach((m) => { map[m.metric] = m.value })
+    const metrics = data?.metrics || []
+    metrics.forEach((m) => { map[m.metric] = m.value })
     return map
   }, [data])
 
@@ -588,9 +926,39 @@ function RevenueTab() {
     }))
   }, [data])
 
+  // Reset to page 1 when date range changes
+  React.useEffect(() => { setPage(1) }, [startDate, endDate])
+
+  // Paginate the daily data
+  const dailyData = data?.daily || []
+  const totalPages = Math.max(1, Math.ceil(dailyData.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageData = dailyData.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
   return (
     <div className="space-y-4">
-      {/* Filters */}
+      {/* Quick filter buttons */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { value: 'today', label: 'Today' },
+          { value: 'week', label: 'This Week' },
+          { value: 'month', label: 'This Month' },
+          { value: '2months', label: 'Last 2 Months' },
+        ].map((btn) => (
+          <Button
+            key={btn.value}
+            variant={activeFilter === btn.value ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setQuickFilter(btn.value)}
+            className="gap-1.5"
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            {btn.label}
+          </Button>
+        ))}
+      </div>
+
+      {/* Date filters */}
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
@@ -608,21 +976,54 @@ function RevenueTab() {
         </CardContent>
       </Card>
 
-      {/* KPIs */}
+      {/* 3 summary cards: Total Sales, Total Returns, Profit */}
       {loading ? (
-        <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl" />)}
         </div>
       ) : data ? (
-        <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <KpiCard icon={<DollarSign className="h-4 w-4" />} label="Total Sales" value={formatNGNCompact(metricMap.totalSales || 0)} color="text-emerald-500" />
-          <KpiCard icon={<TrendingDown className="h-4 w-4" />} label="Total Cost" value={formatNGNCompact(metricMap.totalCost || 0)} color="text-rose-500" />
-          <KpiCard icon={<Undo2 className="h-4 w-4" />} label="Returns" value={formatNGNCompact(metricMap.totalReturns || 0)} color="text-amber-500" />
-          <KpiCard icon={<Wallet className="h-4 w-4" />} label="Net Sales" value={formatNGNCompact(metricMap.netSales || 0)} color="text-violet-500" />
-          <KpiCard icon={<TrendingUp className="h-4 w-4" />} label="Gross Profit" value={formatNGNCompact(metricMap.grossProfit || 0)} color="text-emerald-500" />
-          <KpiCard icon={<Percent className="h-4 w-4" />} label="Profit Margin" value={`${((metricMap.grossProfit || 0) / Math.max(1, metricMap.netSales || 1) * 100).toFixed(1)}%`} color="text-primary" />
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-emerald-500 mb-1.5">
+                <TrendingUp className="h-4 w-4" />
+                <span className="text-[10px] uppercase tracking-wider">Total Sales</span>
+              </div>
+              <div className="text-2xl font-bold text-emerald-500">{formatNGN(metricMap.totalSales || 0)}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">Revenue from sales</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-rose-500 mb-1.5">
+                <TrendingDown className="h-4 w-4" />
+                <span className="text-[10px] uppercase tracking-wider">Total Returns</span>
+              </div>
+              <div className="text-2xl font-bold text-rose-500">{formatNGN(metricMap.totalReturns || 0)}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">{((metricMap.totalReturns || 0) / Math.max(1, metricMap.totalSales || 1) * 100).toFixed(1)}% return rate</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 text-violet-500 mb-1.5">
+                <DollarSign className="h-4 w-4" />
+                <span className="text-[10px] uppercase tracking-wider">Profit</span>
+              </div>
+              <div className="text-2xl font-bold text-violet-500">{formatNGN(metricMap.grossProfit || 0)}</div>
+              <div className="text-[10px] text-muted-foreground mt-0.5">{((metricMap.grossProfit || 0) / Math.max(1, metricMap.netSales || 1) * 100).toFixed(1)}% margin</div>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
+
+      {/* Additional KPIs */}
+      {data && (
+        <div className="grid sm:grid-cols-3 gap-3">
+          <KpiCard icon={<TrendingDown className="h-4 w-4" />} label="Total Cost" value={formatNGN(metricMap.totalCost || 0)} color="text-rose-500" />
+          <KpiCard icon={<Wallet className="h-4 w-4" />} label="Net Sales" value={formatNGN(metricMap.netSales || 0)} color="text-violet-500" />
+          <KpiCard icon={<Percent className="h-4 w-4" />} label="Profit Margin" value={`${((metricMap.grossProfit || 0) / Math.max(1, metricMap.netSales || 1) * 100).toFixed(1)}%`} color="text-primary" />
+        </div>
+      )}
 
       {/* Daily chart */}
       <Card>
@@ -652,7 +1053,7 @@ function RevenueTab() {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.5 0 0 / 0.1)" vertical={false} />
                 <XAxis dataKey="date" stroke="oklch(0.65 0.015 250)" fontSize={11} tickLine={false} axisLine={false} />
-                <YAxis stroke="oklch(0.65 0.015 250)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatNGNCompact(v).replace('₦', '')} />
+                <YAxis stroke="oklch(0.65 0.015 250)" fontSize={11} tickLine={false} axisLine={false} tickFormatter={(v) => formatNGN(v).replace('₦', '')} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: 'oklch(0.17 0.018 250)',
@@ -670,7 +1071,7 @@ function RevenueTab() {
         </CardContent>
       </Card>
 
-      {/* Daily table */}
+      {/* Daily table with pagination */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Daily Breakdown Table</CardTitle>
@@ -680,7 +1081,7 @@ function RevenueTab() {
             <div className="space-y-1 p-4">
               {[...Array(8)].map((_, i) => <Skeleton key={i} className="h-10 rounded" />)}
             </div>
-          ) : !data || data.daily.length === 0 ? (
+          ) : dailyData.length === 0 ? (
             <div className="text-center py-12 text-sm text-muted-foreground">
               No data for this period.
             </div>
@@ -695,7 +1096,7 @@ function RevenueTab() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.daily.map((d) => (
+                {pageData.map((d) => (
                   <TableRow key={d.date}>
                     <TableCell className="text-sm">{formatDate(d.date)}</TableCell>
                     <TableCell className="text-right font-medium">{formatNGN(d.sales)}</TableCell>
@@ -705,6 +1106,24 @@ function RevenueTab() {
                 ))}
               </TableBody>
             </Table>
+          )}
+
+          {/* Pagination */}
+          {dailyData.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
+              <div className="text-xs text-muted-foreground">
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, dailyData.length)} of {dailyData.length}
+              </div>
+              <div className="flex gap-1">
+                <Button variant="outline" size="icon" className="h-7 w-7" disabled={currentPage === 1} onClick={() => setPage(p => p - 1)}>
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <div className="flex items-center px-2 text-xs">{currentPage} / {totalPages}</div>
+                <Button variant="outline" size="icon" className="h-7 w-7" disabled={currentPage >= totalPages} onClick={() => setPage(p => p + 1)}>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -722,29 +1141,41 @@ function InventoryValuationTab() {
     costPrice: number
     sellingPrice: number
     categoryId: string | null
+    categoryName: string | null
     minQty: number
   }>>([])
-  const [categories, setCategories] = React.useState<Array<{ id: string; name: string }>>([])
   const [loading, setLoading] = React.useState(true)
+  // Floating drawer: click any category row to slide in a panel listing the
+  // products in that category with their cost value, retail value, and profit.
+  const [selectedCategoryName, setSelectedCategoryName] = React.useState<string | null>(null)
 
   React.useEffect(() => {
     Promise.all([
       api.get<InventoryValuation>('/api/reports/inventory'),
-      api.get<Array<{ productName: string; sku: string; quantity: number; costPrice: number; sellingPrice: number; categoryId: string | null; minQty: number }>>('/api/stock'),
-      api.get<Array<{ id: string; name: string }>>('/api/categories'),
+      api.get<Array<{ productName: string; sku: string; quantity: number; costPrice: number; sellingPrice: number; categoryId: string | null; categoryName: string | null; minQty: number }>>('/api/stock'),
     ])
-      .then(([d, s, c]) => { setData(d); setStocks(s); setCategories(c) })
+      .then(([d, s]) => {
+        setData(d)
+        // Defensive: the API may return a bare array, OR an envelope like
+        // { items: [...] } / { data: [...] }. Always coerce to a real Array.
+        const safeStocks = Array.isArray(s) ? s : ((s as any)?.items || (s as any)?.data || [])
+        setStocks(safeStocks)
+      })
       .finally(() => setLoading(false))
       .catch(() => setLoading(false))
   }, [])
 
   const byCategory = React.useMemo(() => {
+    // Group by resolved categoryName (NOT categoryId). The API now returns
+    // categoryName directly — if a product's categoryId is a stale MongoDB
+    // ObjectId, categoryName will be null and the product will fall into the
+    // single "Uncategorised" bucket (instead of 10 different broken buckets).
+    const stocksList = Array.isArray(stocks) ? stocks : []
     const map = new Map<string, { categoryName: string; totalCost: number; totalRetail: number; quantity: number; skuCount: number }>()
-    for (const s of stocks) {
-      const cat = categories.find((c) => c.id === s.categoryId)
-      const key = s.categoryId || 'uncategorized'
-      const existing = map.get(key) || {
-        categoryName: cat?.name || 'Uncategorised',
+    for (const s of stocksList) {
+      const categoryName = (s.categoryName && String(s.categoryName).trim()) || 'Uncategorised'
+      const existing = map.get(categoryName) || {
+        categoryName,
         totalCost: 0,
         totalRetail: 0,
         quantity: 0,
@@ -754,10 +1185,24 @@ function InventoryValuationTab() {
       existing.totalRetail += s.quantity * s.sellingPrice
       existing.quantity += s.quantity
       existing.skuCount += 1
-      map.set(key, existing)
+      map.set(categoryName, existing)
     }
     return Array.from(map.values()).sort((a, b) => b.totalCost - a.totalCost)
-  }, [stocks, categories])
+  }, [stocks])
+
+  // Products in the currently-selected category (matched by name).
+  const selectedProducts = React.useMemo(() => {
+    if (!selectedCategoryName) return []
+    const stocksList = Array.isArray(stocks) ? stocks : []
+    return stocksList
+      .filter((s) => {
+        const name = (s.categoryName && String(s.categoryName).trim()) || 'Uncategorised'
+        return name === selectedCategoryName
+      })
+      .sort((a, b) => (b.quantity * b.costPrice) - (a.quantity * a.costPrice))
+  }, [selectedCategoryName, stocks])
+
+  // ... (the rest of InventoryValuationTab — the JSX for KPIs, table, Sheet drawer — stays the same)
 
   return (
     <div className="space-y-4">
@@ -805,8 +1250,17 @@ function InventoryValuationTab() {
               </TableHeader>
               <TableBody>
                 {byCategory.map((c) => (
-                  <TableRow key={c.categoryName}>
-                    <TableCell className="font-medium">{c.categoryName}</TableCell>
+                  <TableRow
+                    key={c.categoryName}
+                    className="cursor-pointer hover:bg-accent/40 transition-colors"
+                    onClick={() => setSelectedCategoryName(c.categoryName)}
+                  >
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-1.5">
+                        {c.categoryName}
+                        <Eye className="h-3 w-3 text-muted-foreground/60" />
+                      </div>
+                    </TableCell>
                     <TableCell className="text-right text-xs">{c.skuCount}</TableCell>
                     <TableCell className="text-right text-xs">{formatNumber(c.quantity)}</TableCell>
                     <TableCell className="text-right text-sm">{formatNGN(c.totalCost)}</TableCell>
@@ -819,6 +1273,93 @@ function InventoryValuationTab() {
           )}
         </CardContent>
       </Card>
+
+      {/* Products drawer — slides in from the right when a category row is clicked.
+          Shows each product in that category with cost price, sell price, qty,
+          cost value (qty × cost), retail value (qty × sell), and per-product profit. */}
+      <Sheet open={!!selectedCategoryName} onOpenChange={(o) => !o && setSelectedCategoryName(null)}>
+        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+          {selectedCategoryName && (
+            <>
+              <SheetHeader>
+                <SheetTitle className="flex items-center gap-2">
+                  <Package className="h-4 w-4" />
+                  Products in {selectedCategoryName}
+                </SheetTitle>
+                <SheetDescription>
+                  {selectedProducts.length} product{selectedProducts.length === 1 ? '' : 's'} · Click outside or press ESC to close
+                </SheetDescription>
+              </SheetHeader>
+
+              {/* Category totals summary */}
+              <div className="px-4">
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-md bg-muted/40 p-2">
+                    <div className="text-[10px] uppercase text-muted-foreground">Total cost value</div>
+                    <div className="font-semibold text-rose-500">
+                      {formatNGN(selectedProducts.reduce((s, p) => s + p.quantity * p.costPrice, 0))}
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-muted/40 p-2">
+                    <div className="text-[10px] uppercase text-muted-foreground">Total retail value</div>
+                    <div className="font-semibold text-emerald-500">
+                      {formatNGN(selectedProducts.reduce((s, p) => s + p.quantity * p.sellingPrice, 0))}
+                    </div>
+                  </div>
+                  <div className="rounded-md bg-muted/40 p-2">
+                    <div className="text-[10px] uppercase text-muted-foreground">Potential profit</div>
+                    <div className="font-semibold text-primary">
+                      {formatNGN(selectedProducts.reduce((s, p) => s + p.quantity * (p.sellingPrice - p.costPrice), 0))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-4 pb-6">
+                {selectedProducts.length === 0 ? (
+                  <div className="text-center py-8 text-sm text-muted-foreground">
+                    No products in this category.
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-border/40 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Product</TableHead>
+                          <TableHead className="text-right">Qty</TableHead>
+                          <TableHead className="text-right">Cost Price</TableHead>
+                          <TableHead className="text-right">Sell Price</TableHead>
+                          <TableHead className="text-right">Cost Value</TableHead>
+                          <TableHead className="text-right">Retail Value</TableHead>
+                          <TableHead className="text-right">Profit</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {selectedProducts.map((s, i) => (
+                          <TableRow key={s.sku || `prod-${i}`}>
+                            <TableCell>
+                              <div className="text-sm font-medium">{s.productName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{s.sku || '—'}</div>
+                            </TableCell>
+                            <TableCell className="text-right text-sm">{formatNumber(s.quantity)}</TableCell>
+                            <TableCell className="text-right text-sm">{formatNGN(s.costPrice)}</TableCell>
+                            <TableCell className="text-right text-sm">{formatNGN(s.sellingPrice)}</TableCell>
+                            <TableCell className="text-right text-sm text-rose-500">{formatNGN(s.quantity * s.costPrice)}</TableCell>
+                            <TableCell className="text-right text-sm text-emerald-500">{formatNGN(s.quantity * s.sellingPrice)}</TableCell>
+                            <TableCell className="text-right text-sm font-semibold">
+                              {formatNGN(s.quantity * (s.sellingPrice - s.costPrice))}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   )
 }

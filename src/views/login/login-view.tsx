@@ -25,12 +25,19 @@ export function LoginView() {
       toast.error('Please enter both email/username and password')
       return
     }
+
+    // Show a loading popup so the user knows the login is being processed
+    const loadingId = toast.loading('Signing in…')
+
     setLoading(true)
     try {
       const user = await login(emailOrUsername, password)
-      toast.success(`Welcome back, ${user.username}!`)
-    } catch (err) {
-      // toast handled by fetcher
+      // Replace the loading popup with a success message
+      toast.success(`Welcome back, ${user.username}! You are now signed in.`, { id: loadingId })
+    } catch (err: any) {
+      // Replace the loading popup with a specific error message
+      const message = err?.message || err?.error || 'Login failed. Please check your credentials and try again.'
+      toast.error(message, { id: loadingId })
     } finally {
       setLoading(false)
     }

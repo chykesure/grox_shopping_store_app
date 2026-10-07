@@ -5,8 +5,13 @@ import * as React from 'react'
 import { motion } from 'framer-motion'
 import { toast } from 'sonner'
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   ClipboardList, Plus, Search, Loader2, AlertCircle, Eye, X,
-  Truck, CheckCircle2, XCircle, Package2, Save,
+  ChevronLeft, ChevronRight,
+  Truck, CheckCircle2, XCircle, Package2, Save, ArrowLeftRight,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -19,9 +24,6 @@ import { Switch } from '@/components/ui/switch'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from '@/components/ui/dialog'
 import {
   Sheet, SheetContent, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet'
@@ -67,6 +69,7 @@ interface Product {
   name: string
   sku: string
   costPrice: number
+  currentStock?: number
 }
 
 const STATUS_BADGES: Record<string, string> = {
@@ -85,6 +88,7 @@ export function PurchasesView() {
   const [search, setSearch] = React.useState('')
   const [selected, setSelected] = React.useState<Purchase | null>(null)
   const [showCreate, setShowCreate] = React.useState(false)
+  const [page, setPage] = React.useState(1)
 
   const fetch = React.useCallback(() => {
     setLoading(true)
@@ -106,6 +110,13 @@ export function PurchasesView() {
       p.supplierName.toLowerCase().includes(q))
   }, [purchases, search])
 
+  const PAGE_SIZE = 20
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const pageData = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+
+  React.useEffect(() => { setPage(1) }, [search])
+
   if (!canView) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
@@ -116,6 +127,10 @@ export function PurchasesView() {
         </p>
       </div>
     )
+  }
+
+  if (showCreate) {
+    return <NewPurchaseFullscreen onExit={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); fetch() }} />
   }
 
   return (
@@ -137,7 +152,7 @@ export function PurchasesView() {
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <CardTitle className="text-base flex items-center gap-2">
               <ClipboardList className="h-4 w-4" /> Purchase Orders
-              <Badge variant="secondary" className="text-[10px] font-mono">{purchases.length}</Badge>
+              <Badge variant="secondary" className="text-[10px] font-mono">{filtered.length}</Badge>
             </CardTitle>
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -155,7 +170,7 @@ export function PurchasesView() {
             <div className="space-y-2 p-4">
               {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-12 rounded" />)}
             </div>
-          ) : filtered.length === 0 ? (
+          ) : pageData.length === 0 ? (
             <div className="text-center py-12 text-sm text-muted-foreground">
               <ClipboardList className="h-8 w-8 mx-auto mb-2 opacity-40" />
               No purchase orders yet.
@@ -174,7 +189,7 @@ export function PurchasesView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((p, i) => (
+                {pageData.map((p, i) => (
                   <motion.tr
                     key={p.id}
                     initial={{ opacity: 0, y: 4 }}
@@ -205,10 +220,26 @@ export function PurchasesView() {
               </TableBody>
             </Table>
           )}
+
+          {filtered.length > PAGE_SIZE && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
+              <div className="text-xs text-muted-foreground">
+                Showing {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} of {filtered.length}
+              </div>
+              <div className="flex gap-1">
+                <Button variant="outline" size="icon" className="h-7 w-7" disabled={currentPage === 1} onClick={() => setPage(p => p - 1)}>
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </Button>
+                <div className="flex items-center px-2 text-xs">{currentPage} / {totalPages}</div>
+                <Button variant="outline" size="icon" className="h-7 w-7" disabled={currentPage >= totalPages} onClick={() => setPage(p => p + 1)}>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Detail drawer */}
       <Sheet open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
         <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
           {selected && (
@@ -311,28 +342,13 @@ export function PurchasesView() {
           )}
         </SheetContent>
       </Sheet>
-
-      {/* Create dialog */}
-      <CreatePurchaseDialog
-        open={showCreate}
-        onOpenChange={setShowCreate}
-        onCreated={() => { setShowCreate(false); fetch() }}
-      />
     </div>
   )
 }
 
-interface CartLine {
-  productId: string
-  productName: string
-  sku: string
-  quantity: number
-  costPrice: number
-}
-
-function CreatePurchaseDialog({ open, onOpenChange, onCreated }: {
-  open: boolean
-  onOpenChange: (v: boolean) => void
+// ===== Fullscreen New Purchase Page (like POS) =====
+function NewPurchaseFullscreen({ onExit, onCreated }: {
+  onExit: () => void
   onCreated: () => void
 }) {
   const [suppliers, setSuppliers] = React.useState<Supplier[]>([])
@@ -341,232 +357,274 @@ function CreatePurchaseDialog({ open, onOpenChange, onCreated }: {
   const [reference, setReference] = React.useState('')
   const [note, setNote] = React.useState('')
   const [commitStock, setCommitStock] = React.useState(true)
-  const [cart, setCart] = React.useState<CartLine[]>([])
+  const [cart, setCart] = React.useState<Array<{ productId: string; productName: string; sku: string; quantity: number; costPrice: number }>>([])
   const [search, setSearch] = React.useState('')
   const [searchResults, setSearchResults] = React.useState<Product[]>([])
   const [submitting, setSubmitting] = React.useState(false)
+  const [showConfirm, setShowConfirm] = React.useState(false)
 
   React.useEffect(() => {
-    if (open) {
-      api.get<Supplier[]>('/api/suppliers').then(setSuppliers).catch(() => {})
-      api.get<Product[]>('/api/products', { query: { includeInactive: 'true' } }).then(setProducts).catch(() => {})
-      setReference(`PUR-${Date.now().toString(36).toUpperCase()}`)
-      setSupplierId('')
-      setNote('')
-      setCommitStock(true)
-      setCart([])
-      setSearch('')
-    }
-  }, [open])
+    api.get<any>('/api/suppliers').then(res => {
+      setSuppliers(Array.isArray(res) ? res : (res?.items || res?.data || res?.suppliers || []))
+    }).catch(() => {})
+    api.get<any>('/api/products', { query: { includeInactive: 'true' } }).then(res => {
+      setProducts(Array.isArray(res) ? res : (res?.items || res?.data || []))
+    }).catch(() => {})
+    setReference(`PUR-${Date.now().toString(36).toUpperCase()}`)
+  }, [])
 
   React.useEffect(() => {
-    if (!search.trim()) {
-      setSearchResults([])
-      return
-    }
+    if (!search.trim()) { setSearchResults([]); return }
     const q = search.toLowerCase()
-    setSearchResults(products.filter((p) =>
-      p.name.toLowerCase().includes(q) ||
-      p.sku.toLowerCase().includes(q)).slice(0, 6))
+    setSearchResults(products.filter(p => p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q)).slice(0, 8))
   }, [search, products])
 
   function addProduct(p: Product) {
-    if (cart.some((c) => c.productId === p.id)) {
-      toast.info('Already added — adjust quantity below')
-      return
-    }
-    setCart((c) => [...c, {
-      productId: p.id,
-      productName: p.name,
-      sku: p.sku,
-      quantity: 1,
-      costPrice: p.costPrice,
-    }])
-    setSearch('')
-    setSearchResults([])
+    if (cart.some(c => c.productId === p.id)) { toast.info('Already added — adjust quantity below'); return }
+    setCart(c => [...c, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, costPrice: p.costPrice }])
+    setSearch(''); setSearchResults([])
   }
 
   function updateLine(productId: string, field: 'quantity' | 'costPrice', value: number) {
-    setCart((c) => c.map((l) => (l.productId === productId ? { ...l, [field]: value } : l)))
+    setCart(c => c.map(l => l.productId === productId ? { ...l, [field]: value } : l))
   }
 
   function removeLine(productId: string) {
-    setCart((c) => c.filter((l) => l.productId !== productId))
+    setCart(c => c.filter(l => l.productId !== productId))
   }
 
   async function submit() {
-    if (!supplierId) {
-      toast.error('Pick a supplier')
-      return
-    }
-    if (cart.length === 0) {
-      toast.error('Add at least one item')
-      return
-    }
+    if (!supplierId) { toast.error('Pick a supplier'); return }
+    if (cart.length === 0) { toast.error('Add at least one item'); return }
     for (const l of cart) {
-      if (l.quantity <= 0 || l.costPrice < 0) {
-        toast.error(`Invalid quantity or cost for ${l.productName}`)
-        return
-      }
+      if (l.quantity <= 0 || l.costPrice < 0) { toast.error(`Invalid quantity or cost for ${l.productName}`); return }
     }
+    setShowConfirm(true)
+  }
+
+  async function confirmSubmit() {
+    setShowConfirm(false)
     setSubmitting(true)
     try {
       await api.post('/api/purchases', {
         supplierId,
-        items: cart.map((l) => ({ productId: l.productId, quantity: l.quantity, costPrice: l.costPrice })),
+        items: cart.map(l => ({ productId: l.productId, quantity: l.quantity, costPrice: l.costPrice })),
         reference: reference.trim() || undefined,
         note: note.trim() || undefined,
         commitStock,
       })
       toast.success('Purchase created')
       onCreated()
-    } catch {
-      // toast handled
-    } finally {
-      setSubmitting(false)
-    }
+    } catch { } finally { setSubmitting(false) }
   }
 
   const totalCost = cart.reduce((acc, l) => acc + l.quantity * l.costPrice, 0)
+  const supplierName = (Array.isArray(suppliers) ? suppliers : []).find(s => s.id === supplierId)?.name || '—'
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>New Purchase Order</DialogTitle>
-          <DialogDescription>Create a purchase from a supplier. Toggle "commit stock" to also add inventory.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <Label className="text-xs">Supplier</Label>
-              <Select value={supplierId} onValueChange={setSupplierId}>
-                <SelectTrigger><SelectValue placeholder="Pick supplier" /></SelectTrigger>
-                <SelectContent>
-                  {suppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label className="text-xs">Reference</Label>
-              <Input value={reference} onChange={(e) => setReference(e.target.value)} className="font-mono text-xs" />
-            </div>
-          </div>
+    <div className="fixed inset-0 z-40 bg-background overflow-hidden flex flex-col">
+      {/* Top bar */}
+      <div className="flex items-center justify-between px-4 h-12 border-b border-border/40 bg-background/80 backdrop-blur shrink-0">
+        <div className="flex items-center gap-2">
+          <ClipboardList className="h-4 w-4 text-primary" />
+          <span className="text-sm font-semibold">New Purchase Order</span>
+          <Badge variant="secondary" className="text-[10px]">Fullscreen</Badge>
+        </div>
+        <Button variant="ghost" size="sm" onClick={onExit}>
+          <ArrowLeftRight className="h-3.5 w-3.5" /> Exit
+        </Button>
+      </div>
 
-          {/* Search & add */}
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search product to add"
-              className="pl-9"
-            />
-            {searchResults.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1 z-20 rounded-md border border-border bg-popover shadow-md overflow-hidden">
-                {searchResults.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => addProduct(p)}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-accent flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-medium">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground font-mono">{p.sku}</div>
-                    </div>
-                    <Badge variant="outline" className="text-[10px]">{formatNGN(p.costPrice)}</Badge>
-                  </button>
-                ))}
-              </div>
+      {/* Main content */}
+      <div className="flex-1 overflow-y-auto p-4">
+        <div className="grid lg:grid-cols-[1fr_340px] gap-4 max-w-7xl mx-auto h-full">
+          {/* LEFT — search + cart */}
+          <div className="flex flex-col gap-4">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search product to add…"
+                className="pl-9 h-11 text-sm"
+                autoFocus
+              />
+              {searchResults.length > 0 && (
+                <div className="absolute top-full left-0 right-0 mt-1 z-30 rounded-md border border-border bg-popover shadow-md overflow-hidden max-h-72 overflow-y-auto">
+                  {searchResults.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => addProduct(p)}
+                      className="w-full text-left px-3 py-2.5 text-sm hover:bg-accent flex items-center justify-between border-b border-border/30 last:border-0"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{p.name}</div>
+                        <div className="text-[10px] text-muted-foreground font-mono">{p.sku}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 ml-2">
+                        <Badge variant="outline" className={`text-[10px] ${(p.currentStock ?? 0) <= 0 ? 'bg-rose-500/10 text-rose-500 border-rose-500/30' : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'}`}>
+                          {p.currentStock ?? 0} in stock
+                        </Badge>
+                        <Badge variant="outline" className="text-[10px]">{formatNGN(p.costPrice)}</Badge>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {cart.length === 0 ? (
+              <Card className="flex-1 flex items-center justify-center">
+                <div className="text-center py-10 text-sm text-muted-foreground">
+                  <Package2 className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                  Add products to purchase above.
+                </div>
+              </Card>
+            ) : (
+              <Card className="flex-1 overflow-hidden flex flex-col">
+                <CardHeader className="pb-3 shrink-0">
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Package2 className="h-4 w-4" /> Purchase Items
+                    <Badge variant="secondary" className="text-[10px] font-mono">{cart.length}</Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="flex-1 overflow-auto p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Product</TableHead>
+                        <TableHead className="w-20 text-right">Qty</TableHead>
+                        <TableHead className="w-24 text-right">Cost</TableHead>
+                        <TableHead className="w-24 text-right">Subtotal</TableHead>
+                        <TableHead />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {cart.map((l) => (
+                        <TableRow key={l.productId}>
+                          <TableCell>
+                            <div className="text-sm font-medium">{l.productName}</div>
+                            <div className="text-[10px] text-muted-foreground font-mono">{l.sku}</div>
+                          </TableCell>
+                          <TableCell>
+                            <Input type="number" min={1} value={l.quantity}
+                              onChange={(e) => updateLine(l.productId, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))}
+                              className="h-8 w-16 text-right text-sm" />
+                          </TableCell>
+                          <TableCell>
+                            <Input type="number" step="0.01" value={l.costPrice}
+                              onChange={(e) => updateLine(l.productId, 'costPrice', Math.max(0, parseFloat(e.target.value) || 0))}
+                              className="h-8 w-20 text-right text-sm" />
+                          </TableCell>
+                          <TableCell className="text-right text-sm font-medium">{formatNGN(l.quantity * l.costPrice)}</TableCell>
+                          <TableCell>
+                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeLine(l.productId)}>
+                              <X className="h-3.5 w-3.5 text-destructive" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
             )}
           </div>
 
-          {/* Cart */}
-          {cart.length > 0 && (
-            <div className="rounded-md border border-border/40 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Product</TableHead>
-                    <TableHead className="w-20 text-right">Qty</TableHead>
-                    <TableHead className="w-24 text-right">Cost</TableHead>
-                    <TableHead className="w-24 text-right">Subtotal</TableHead>
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {cart.map((l) => (
-                    <TableRow key={l.productId}>
-                      <TableCell>
-                        <div className="text-sm font-medium">{l.productName}</div>
-                        <div className="text-[10px] text-muted-foreground font-mono">{l.sku}</div>
-                      </TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          min={1}
-                          value={l.quantity}
-                          onChange={(e) => updateLine(l.productId, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="h-8 w-16 text-right text-sm"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={l.costPrice}
-                          onChange={(e) => updateLine(l.productId, 'costPrice', Math.max(0, parseFloat(e.target.value) || 0))}
-                          className="h-8 w-20 text-right text-sm"
-                        />
-                      </TableCell>
-                      <TableCell className="text-right text-sm font-medium">{formatNGN(l.quantity * l.costPrice)}</TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeLine(l.productId)}>
-                          <X className="h-3.5 w-3.5 text-destructive" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-
-          {/* Note + commit toggle */}
+          {/* RIGHT — details panel */}
           <div className="space-y-3">
-            <div>
-              <Label className="text-xs">Note (optional)</Label>
-              <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-            </div>
-            <div className="flex items-center justify-between rounded-md bg-muted/40 p-3">
-              <div>
-                <div className="text-sm font-medium flex items-center gap-1.5">
-                  <Package2 className="h-3.5 w-3.5" /> Commit stock on save
+            <Card>
+              <CardHeader className="pb-3"><CardTitle className="text-base">Details</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <div>
+                  <Label className="text-xs uppercase text-muted-foreground mb-1.5 block">Supplier</Label>
+                  <Select value={supplierId} onValueChange={setSupplierId}>
+                    <SelectTrigger className="h-9"><SelectValue placeholder="Select supplier…" /></SelectTrigger>
+                    <SelectContent>
+                      {(Array.isArray(suppliers) ? suppliers : []).map(s => (
+                        <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="text-[10px] text-muted-foreground">
-                  If on, the items will be added to inventory immediately and the purchase marked completed.
+                <div>
+                  <Label className="text-xs uppercase text-muted-foreground mb-1.5 block">Reference</Label>
+                  <Input value={reference} onChange={(e) => setReference(e.target.value)} className="font-mono text-xs" />
                 </div>
-              </div>
-              <Switch checked={commitStock} onCheckedChange={setCommitStock} />
-            </div>
-          </div>
-
-          {/* Total */}
-          <div className="rounded-md bg-muted/40 p-3 flex justify-between text-sm">
-            <span className="text-muted-foreground">Total cost</span>
-            <span className="font-bold text-primary text-base">{formatNGN(totalCost)}</span>
+                <div>
+                  <Label className="text-xs uppercase text-muted-foreground mb-1.5 block">Note (optional)</Label>
+                  <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+                </div>
+                <div className="flex items-center justify-between rounded-md bg-muted/40 p-3">
+                  <div>
+                    <div className="text-sm font-medium flex items-center gap-1.5">
+                      <Package2 className="h-3.5 w-3.5" /> Commit stock
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">Add to inventory immediately</div>
+                  </div>
+                  <Switch checked={commitStock} onCheckedChange={setCommitStock} />
+                </div>
+                <div className="rounded-md bg-muted/40 p-3 flex justify-between text-sm">
+                  <span className="text-muted-foreground">Total cost</span>
+                  <span className="font-bold text-primary text-base">{formatNGN(totalCost)}</span>
+                </div>
+                <Button onClick={submit} disabled={submitting || !supplierId || cart.length === 0} className="w-full">
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  Create Purchase
+                </Button>
+              </CardContent>
+            </Card>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={submit} disabled={submitting}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Create Purchase
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </div>
+
+      {/* Confirm Purchase modal — styled AlertDialog, NOT window.confirm */}
+      <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+              Confirm Purchase
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Review the details below before committing this purchase.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 text-sm py-2">
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Supplier</span>
+              <span className="font-medium">{supplierName}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Items</span>
+              <span className="font-medium">{cart.length}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Reference</span>
+              <span className="font-mono text-xs">{reference}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Commit stock</span>
+              <span className="font-medium">{commitStock ? 'Yes' : 'No'}</span>
+            </div>
+            <div className="flex justify-between text-base font-bold pt-2 border-t border-border/40">
+              <span>Total Cost</span>
+              <span className="text-primary">{formatNGN(totalCost)}</span>
+            </div>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmSubmit}
+              disabled={submitting}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+              Confirm & Create
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   )
 }

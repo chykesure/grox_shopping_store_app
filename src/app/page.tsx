@@ -47,6 +47,11 @@ function AppShell() {
     }
   }, [user, activeView, setActiveView])
 
+  // Scroll to top when the active view changes
+  React.useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [activeView])
+
   // Loading state — checking session
   if (loading) {
     return (

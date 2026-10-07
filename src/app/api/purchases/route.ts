@@ -57,12 +57,86 @@ export async function GET(req: NextRequest) {
     const dr = dateRange(start, end)
     if (dr) where.createdAt = dr
 
+    // 1. Fetch existing Purchase records (created through the software)
     const purchases = await db.purchase.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       take: 500,
     })
-    return ok(purchases.map(serialize))
+    const purchaseRows = purchases.map(serialize)
+
+    // 2. ALSO fetch STOCK_IN entries from LedgerEntry (old imported data).
+    //    Group by referenceNumber — each group is a "purchase" with multiple items.
+    const ledgerWhere: Record<string, unknown> = { type: 'STOCK_IN' }
+    if (dr) ledgerWhere.createdAt = dr
+    if (supplierId) ledgerWhere.supplierId = supplierId
+
+    const stockInEntries = await db.ledgerEntry.findMany({
+      where: ledgerWhere,
+      orderBy: { createdAt: 'desc' },
+      take: 10000,
+    })
+
+    // Fetch all suppliers for name lookup
+    const supplierIds = Array.from(new Set(stockInEntries.map(e => e.supplierId).filter(Boolean))) as string[]
+    const suppliers = supplierIds.length > 0
+      ? await db.supplier.findMany({ where: { id: { in: supplierIds } }, select: { id: true, name: true } })
+      : []
+    const supplierMap = new Map(suppliers.map(s => [s.id, s.name]))
+
+    // Group by referenceNumber — each group = one purchase
+    const grouped = new Map<string, typeof stockInEntries>()
+    for (const e of stockInEntries) {
+      const ref = e.referenceNumber || e.referenceId || `SI-${e.id.slice(-6)}`
+      if (!grouped.has(ref)) grouped.set(ref, [])
+      grouped.get(ref)!.push(e)
+    }
+
+    // Build Purchase-like objects from each group
+    const ledgerPurchaseRows = Array.from(grouped.entries()).map(([ref, entries]) => {
+      const sorted = entries.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      const first = sorted[0]
+      const supplierName = first.supplierId ? (supplierMap.get(first.supplierId) || 'Unknown Supplier') : 'Unknown Supplier'
+      const total = sorted.reduce((sum, e) => sum + (e.quantityIn || 0) * (e.costPrice || 0), 0)
+
+      return {
+        id: first.id,
+        reference: ref,
+        supplierId: first.supplierId || '',
+        supplierName,
+        items: sorted.map(e => ({
+          productId: e.productId,
+          productName: e.productName,
+          sku: e.sku || '',
+          quantity: e.quantityIn || 0,
+          costPrice: e.costPrice || 0,
+          subtotal: (e.quantityIn || 0) * (e.costPrice || 0),
+        })),
+        total,
+        status: 'COMPLETED',
+        note: sorted.map(e => e.note).filter(Boolean).join(' / ') || null,
+        createdAt: first.createdAt.toISOString(),
+        updatedAt: first.createdAt.toISOString(),
+      }
+    })
+
+    // 3. Merge both lists — avoid duplicates by reference number
+    const existingRefs = new Set(purchaseRows.map(p => p.reference))
+    const newRows = ledgerPurchaseRows.filter(r => !existingRefs.has(r.reference))
+    const combined = [...purchaseRows, ...newRows].sort((a, b) =>
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    )
+
+    // Apply search filter
+    const search = searchParams.get('search')?.toLowerCase()
+    const filtered = search
+      ? combined.filter(p =>
+        p.reference.toLowerCase().includes(search) ||
+        p.supplierName.toLowerCase().includes(search)
+      )
+      : combined
+
+    return ok(filtered)
   } catch (e) {
     return mapErr(e)
   }

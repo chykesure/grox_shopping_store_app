@@ -1,4 +1,5 @@
 // GET /api/sales/[invoiceNumber] — fetch sale by invoice number, with customer/cashier info
+// FIXED: handles double-encoded items + enriches with product names
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/auth'
@@ -15,10 +16,46 @@ export async function GET(_req: NextRequest, { params }: Params) {
     const sale = await db.sale.findUnique({ where: { invoiceNumber } })
     if (!sale) return fail('Sale not found', 404)
 
-    let items: SaleItem[] = []
-    try { items = JSON.parse(sale.items) as SaleItem[] } catch { items = [] }
+    // ===== FIX: parse double-encoded items =====
+    let items: any[] = []
+    try {
+      const parsed = JSON.parse(sale.items)
+      if (Array.isArray(parsed)) {
+        // Each element might be a JSON string (double-encoded)
+        items = parsed.map((item: any) => {
+          if (typeof item === 'string') {
+            try { return JSON.parse(item) } catch { return null }
+          }
+          return item
+        }).filter(Boolean)
+      } else {
+        items = parsed
+      }
+    } catch { items = [] }
 
-    let customer = null
+    // ===== Enrich items with product names =====
+    const productIds = items.map((it: any) => it.productId).filter(Boolean) as string[]
+    if (productIds.length > 0) {
+      const products = await db.product.findMany({
+        where: { id: { in: productIds } },
+        select: { id: true, name: true, sku: true },
+      })
+      const productMap = new Map(products.map(p => [p.id, p]))
+      for (const it of items) {
+        if (!it.productName && it.productId) {
+          const p = productMap.get(it.productId)
+          if (p) {
+            it.productName = p.name
+            if (!it.sku) it.sku = p.sku
+          } else {
+            it.productName = `Product ${it.productId.slice(-6)}`
+          }
+        }
+      }
+    }
+
+    // ===== Fetch customer =====
+    let customer: any = null
     if (sale.customerId) {
       const c = await db.customer.findUnique({ where: { id: sale.customerId } })
       if (c) {
@@ -34,7 +71,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
       }
     }
 
-    let cashier = null
+    // ===== Fetch cashier =====
+    let cashier: any = null
     if (sale.cashierId) {
       const u = await db.user.findUnique({ where: { id: sale.cashierId } })
       if (u) {

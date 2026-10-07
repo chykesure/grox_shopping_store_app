@@ -1,0 +1,2910 @@
+[{
+  "_id": {
+    "$oid": "695236b7c32ca10ca8922c23"
+  },
+  "saleId": {
+    "$oid": "69346a1126fa4112cc353425"
+  },
+  "invoiceNumber": "570",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691c465c1d79bd577efa4b7d"
+      },
+      "productName": "Funbact A tripleaction cream ",
+      "quantity": 1,
+      "price": 960,
+      "subtotal": 960,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695236b7c32ca10ca8922c24"
+      }
+    }
+  ],
+  "totalRefund": 960,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Wrongly machine 2 instead of 1 (Fumbact A)",
+  "date": {
+    "$date": "2025-12-29T08:07:19.943Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-29T08:07:19.946Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-29T08:07:19.946Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69523a98c32ca10ca8927a48"
+  },
+  "saleId": {
+    "$oid": "6935ceee629caf0b6d6e1fe5"
+  },
+  "invoiceNumber": "615",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69287e421fade8cccaf28e4f"
+      },
+      "productName": "Eggs By 12",
+      "quantity": 1,
+      "price": 3350,
+      "subtotal": 3350,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a49"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69149179d1a458103ca68658"
+      },
+      "productName": "Hair Brush",
+      "quantity": 1,
+      "price": 400,
+      "subtotal": 400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4a"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691b499b61e40083d0850027"
+      },
+      "productName": "CT+ Body Lotion 250ml",
+      "quantity": 1,
+      "price": 3500,
+      "subtotal": 3500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4b"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6934652526fa4112cc3533f8"
+      },
+      "productName": "Kisskids Baby Wipes (120pcs)",
+      "quantity": 1,
+      "price": 1550,
+      "subtotal": 1550,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4c"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "690f7086f8e44d16238dad4c"
+      },
+      "productName": "2 Black Darkening Hair Cream 150g",
+      "quantity": 1,
+      "price": 1450,
+      "subtotal": 1450,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4d"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691c77ad1d79bd577efa4cef"
+      },
+      "productName": "Swiss Flower Cool Fresh Air Freshener 500ml",
+      "quantity": 1,
+      "price": 1250,
+      "subtotal": 1250,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4e"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6925a7df12fcb8172eacf6ef"
+      },
+      "productName": "Kisskids Baby Diapers Midi 3 6-11kg 96pcs",
+      "quantity": 1,
+      "price": 11500,
+      "subtotal": 11500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69523a98c32ca10ca8927a4f"
+      }
+    }
+  ],
+  "totalRefund": 23000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Double posted by system automatically",
+  "date": {
+    "$date": "2025-12-29T08:23:52.504Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-29T08:23:52.509Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-29T08:23:52.509Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695253c24e38739ecd6b7b33"
+  },
+  "saleId": {
+    "$oid": "693ed77e6e5fdfdf0c823c65"
+  },
+  "invoiceNumber": "894",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6921979b7a50622fbca1a781"
+      },
+      "productName": "Mr. V Table Water 75cl",
+      "quantity": 60,
+      "price": 150,
+      "subtotal": 9000,
+      "type": "wholesale",
+      "packCount": 5,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695253c24e38739ecd6b7b34"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "692179e47a50622fbca1a6e7"
+      },
+      "productName": "King`s Cooking Margarine 250g",
+      "quantity": 12,
+      "price": 950,
+      "subtotal": 11400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695253c24e38739ecd6b7b35"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6927070cfddb8a390dd52b03"
+      },
+      "productName": "Checkers Custard Powder 400kg",
+      "quantity": 11,
+      "price": 1500,
+      "subtotal": 16500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695253c24e38739ecd6b7b36"
+      }
+    }
+  ],
+  "totalRefund": 36900,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Automatically double posted by system",
+  "date": {
+    "$date": "2025-12-29T10:11:14.199Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-29T10:11:14.205Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-29T10:11:14.205Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69540d4d3837a3b52ee8a9cc"
+  },
+  "saleId": {
+    "$oid": "693c1000539674bd8da54714"
+  },
+  "invoiceNumber": "809",
+  "items": [
+    {
+      "productId": {
+        "$oid": "692acebef32bdb238f349bb8"
+      },
+      "productName": "Fruit Parfait",
+      "quantity": 1,
+      "price": 3700,
+      "subtotal": 3700,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69540d4d3837a3b52ee8a9cd"
+      }
+    }
+  ],
+  "totalRefund": 3700,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly Posted need to be reversed",
+  "date": {
+    "$date": "2025-12-30T17:35:09.889Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T17:35:09.891Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T17:35:09.891Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69540eba3837a3b52ee8aa1b"
+  },
+  "saleId": {
+    "$oid": "693db9e3e8a4c578151f87a3"
+  },
+  "invoiceNumber": "872",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6926e84afddb8a390dd528ba"
+      },
+      "productName": "Cedaa Sweetened Vanilla Yoghurt 50cl",
+      "quantity": 1,
+      "price": 1300,
+      "subtotal": 1300,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69540eba3837a3b52ee8aa1c"
+      }
+    }
+  ],
+  "totalRefund": 1300,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Wrongly Posted Twice",
+  "date": {
+    "$date": "2025-12-30T17:41:14.879Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T17:41:14.880Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T17:41:14.880Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69540f933837a3b52ee8aa43"
+  },
+  "saleId": {
+    "$oid": "69444860ffbff86d5c90abe5"
+  },
+  "invoiceNumber": "1095",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6914b453d1a458103ca686c4"
+      },
+      "productName": "AK Lighter (A03)",
+      "quantity": 2,
+      "price": 150,
+      "subtotal": 300,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69540f933837a3b52ee8aa44"
+      }
+    }
+  ],
+  "totalRefund": 300,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "",
+  "date": {
+    "$date": "2025-12-30T17:44:51.032Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T17:44:51.033Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T17:44:51.033Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695410cc3837a3b52ee8ab04"
+  },
+  "saleId": {
+    "$oid": "6946acf50f2e65abb88a3467"
+  },
+  "invoiceNumber": "1171",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6914b996d1a458103ca686e9"
+      },
+      "productName": "Foam Sponge (Green)",
+      "quantity": 1,
+      "price": 250,
+      "subtotal": 250,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab05"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6914b337d1a458103ca686be"
+      },
+      "productName": "Foam Sponge",
+      "quantity": 1,
+      "price": 250,
+      "subtotal": 250,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab06"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "693afb0fe4a3df08e1e01196"
+      },
+      "productName": "Family Bread",
+      "quantity": 1,
+      "price": 1300,
+      "subtotal": 1300,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab07"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6911c0494267a40c5af7026a"
+      },
+      "productName": "Rovo White Chocolate 25g",
+      "quantity": 4,
+      "price": 700,
+      "subtotal": 2800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab08"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6911c0494267a40c5af7026a"
+      },
+      "productName": "Rovo White Chocolate 25g",
+      "quantity": 2,
+      "price": 700,
+      "subtotal": 1400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab09"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69442238ffbff86d5c909eca"
+      },
+      "productName": "Vaseline Pink Rosy Lips",
+      "quantity": 1,
+      "price": 800,
+      "subtotal": 800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0a"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6926ff33fddb8a390dd52abd"
+      },
+      "productName": "Choco Choco Wonder Snax ",
+      "quantity": 10,
+      "price": 100,
+      "subtotal": 1000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0b"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6913477b0c97fa970b72a560"
+      },
+      "productName": "Dettol Liquid 75ml",
+      "quantity": 1,
+      "price": 1650,
+      "subtotal": 1650,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0c"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6934656026fa4112cc3533fb"
+      },
+      "productName": "Kisskids Baby Wipes (60pcs)",
+      "quantity": 1,
+      "price": 780,
+      "subtotal": 780,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0d"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69452c1b00d48375a40841fc"
+      },
+      "productName": "Cusson Mild & Gentle Oil",
+      "quantity": 1,
+      "price": 2500,
+      "subtotal": 2500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0e"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6929a4321ab3ab37172ab6e9"
+      },
+      "productName": "Capri-Sun Orange by 40",
+      "quantity": 10,
+      "price": 320,
+      "subtotal": 3200,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab0f"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6929b5981ab3ab37172ab7a1"
+      },
+      "productName": "5Alive Pulpy 85cl",
+      "quantity": 2,
+      "price": 1300,
+      "subtotal": 2600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab10"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6926f3f7fddb8a390dd52909"
+      },
+      "productName": "Pure Heaven Health Can Drink (Red Grape) 330ml",
+      "quantity": 2,
+      "price": 1600,
+      "subtotal": 3200,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab11"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6910bc199fb90ac113d4ab73"
+      },
+      "productName": "Viva Plus Detergent 800g",
+      "quantity": 1,
+      "price": 1980,
+      "subtotal": 1980,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab12"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691df1af54895495c20778e5"
+      },
+      "productName": "Storm Elixir Magic Body Spray 200ml",
+      "quantity": 1,
+      "price": 3100,
+      "subtotal": 3100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab13"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691b237561e40083d084ff02"
+      },
+      "productName": "Disaar Beauty Skincare Oil 100ml",
+      "quantity": 1,
+      "price": 1700,
+      "subtotal": 1700,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695410cc3837a3b52ee8ab14"
+      }
+    }
+  ],
+  "totalRefund": 28510,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Automatically double posted by system",
+  "date": {
+    "$date": "2025-12-30T17:50:04.493Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T17:50:04.498Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T17:50:04.498Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695412a73837a3b52ee8ab96"
+  },
+  "saleId": {
+    "$oid": "694b9b30021a817e9e2f10ac"
+  },
+  "invoiceNumber": "1358",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6914b337d1a458103ca686be"
+      },
+      "productName": "Foam Sponge",
+      "quantity": 1,
+      "price": 250,
+      "subtotal": 250,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab97"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6911af394267a40c5af70222"
+      },
+      "productName": "SuperMint Cool s/s",
+      "quantity": 2,
+      "price": 100,
+      "subtotal": 200,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab98"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6926fe41fddb8a390dd52ab4"
+      },
+      "productName": "Cheese Ball Party Pack",
+      "quantity": 1,
+      "price": 750,
+      "subtotal": 750,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab99"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6925a89312fcb8172eacf6f2"
+      },
+      "productName": "Rose Plus White Toilety Tissue",
+      "quantity": 1,
+      "price": 500,
+      "subtotal": 500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab9a"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691087aaf8e44d16238dadea"
+      },
+      "productName": "Kisskids Baby Diapers Maxi 4(9-16kg)46pcs",
+      "quantity": 1,
+      "price": 6000,
+      "subtotal": 6000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab9b"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69132eff0c97fa970b72a4ff"
+      },
+      "productName": "Morning Fresh Liquid (Green) 200ml",
+      "quantity": 1,
+      "price": 780,
+      "subtotal": 780,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab9c"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "6910bf3c9fb90ac113d4ab79"
+      },
+      "productName": "Viva Plus Detergent 170g",
+      "quantity": 1,
+      "price": 450,
+      "subtotal": 450,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695412a73837a3b52ee8ab9d"
+      }
+    }
+  ],
+  "totalRefund": 8930,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted twice need to be reversed",
+  "date": {
+    "$date": "2025-12-30T17:57:59.221Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T17:57:59.223Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T17:57:59.223Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695413383837a3b52ee8abb8"
+  },
+  "saleId": {
+    "$oid": "694c45d2021a817e9e317415"
+  },
+  "invoiceNumber": "1441",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6907a3784bf6762018b1a9ef"
+      },
+      "productName": "Andre Rose 750ml",
+      "quantity": 1,
+      "price": 11400,
+      "subtotal": 11400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695413383837a3b52ee8abb9"
+      }
+    }
+  ],
+  "totalRefund": 11400,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Wrongly Double posted by system automatically",
+  "date": {
+    "$date": "2025-12-30T18:00:24.102Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T18:00:24.102Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T18:00:24.102Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6954223d3837a3b52ee93ebe"
+  },
+  "saleId": {
+    "$oid": "69512f939f718a244a2f0bee"
+  },
+  "invoiceNumber": "1692",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69440865ffbff86d5c909de3"
+      },
+      "productName": "Trophy Can Beer",
+      "quantity": 10,
+      "price": 780,
+      "subtotal": 7800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6954223d3837a3b52ee93ebf"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69063d9a21f9c06ddec9350e"
+      },
+      "productName": "Heineken Beer Can",
+      "quantity": 2,
+      "price": 800,
+      "subtotal": 1600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6954223d3837a3b52ee93ec0"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "690511b627d1713276b40208"
+      },
+      "productName": "BETA MALT 33CL",
+      "quantity": 4,
+      "price": 600,
+      "subtotal": 2400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6954223d3837a3b52ee93ec1"
+      }
+    }
+  ],
+  "totalRefund": 11800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically tripple  posted need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:04:29.481Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:04:29.483Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:04:29.483Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695422a53837a3b52ee95327"
+  },
+  "saleId": {
+    "$oid": "69512f939f718a244a2f0be2"
+  },
+  "invoiceNumber": "1691",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69440865ffbff86d5c909de3"
+      },
+      "productName": "Trophy Can Beer",
+      "quantity": 10,
+      "price": 780,
+      "subtotal": 7800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695422a53837a3b52ee95328"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "69063d9a21f9c06ddec9350e"
+      },
+      "productName": "Heineken Beer Can",
+      "quantity": 2,
+      "price": 800,
+      "subtotal": 1600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695422a53837a3b52ee95329"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "690511b627d1713276b40208"
+      },
+      "productName": "BETA MALT 33CL",
+      "quantity": 4,
+      "price": 600,
+      "subtotal": 2400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695422a53837a3b52ee9532a"
+      }
+    }
+  ],
+  "totalRefund": 11800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically tripple  posted need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:06:13.883Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:06:13.885Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:06:13.885Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695424133837a3b52ee967a3"
+  },
+  "saleId": {
+    "$oid": "695180f79f718a244a2fdb89"
+  },
+  "invoiceNumber": "1715",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6910ad199fb90ac113d4aae8"
+      },
+      "productName": "Backwood Russian 1 Cigar",
+      "quantity": 2,
+      "price": 3700,
+      "subtotal": 7400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695424133837a3b52ee967a4"
+      }
+    }
+  ],
+  "totalRefund": 7400,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customers returned it after its has been machine out for another one",
+  "date": {
+    "$date": "2025-12-30T19:12:19.512Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:12:19.514Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:12:19.514Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6954257d3837a3b52ee9688b"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b51c9"
+  },
+  "invoiceNumber": "1728",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6954257d3837a3b52ee9688c"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:18:21.703Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:18:21.705Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:18:21.705Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425973837a3b52ee9689c"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b51cf"
+  },
+  "invoiceNumber": "1729",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425973837a3b52ee9689d"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:18:47.836Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:18:47.837Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:18:47.837Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425c53837a3b52ee968c0"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b51e1"
+  },
+  "invoiceNumber": "1730",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425c53837a3b52ee968c1"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:19:33.401Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:19:33.402Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:19:33.402Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425d93837a3b52ee968d1"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b51ef"
+  },
+  "invoiceNumber": "1731",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425d93837a3b52ee968d2"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:19:53.444Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:19:53.445Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:19:53.445Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425e53837a3b52ee968e2"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b51fa"
+  },
+  "invoiceNumber": "1732",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425e53837a3b52ee968e3"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:20:05.635Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:20:05.636Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:20:05.636Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425f23837a3b52ee968f3"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b5205"
+  },
+  "invoiceNumber": "1733",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425f23837a3b52ee968f4"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:20:18.325Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:20:18.326Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:20:18.326Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695425ff3837a3b52ee96904"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b5210"
+  },
+  "invoiceNumber": "1734",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695425ff3837a3b52ee96905"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:20:31.226Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:20:31.227Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:20:31.227Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6954260d3837a3b52ee96915"
+  },
+  "saleId": {
+    "$oid": "6951924a23bae28fd29b521b"
+  },
+  "invoiceNumber": "1735",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911e8ab4267a40c5af703b7"
+      },
+      "productName": "Didian Milk Soda Cracker 100g",
+      "quantity": 1,
+      "price": 1100,
+      "subtotal": 1100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6954260d3837a3b52ee96916"
+      }
+    }
+  ],
+  "totalRefund": 1100,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "System Automatically posted the same trsn 8 times need to reversed",
+  "date": {
+    "$date": "2025-12-30T19:20:45.923Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T19:20:45.924Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T19:20:45.924Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69543b193837a3b52ee9a996"
+  },
+  "saleId": {
+    "$oid": "69537c208a1e9a8741178fbf"
+  },
+  "invoiceNumber": "1813",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6910db339fb90ac113d4ac22"
+      },
+      "productName": " Chicken Flavour Powder 400g ",
+      "quantity": 2,
+      "price": 2100,
+      "subtotal": 4200,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69543b193837a3b52ee9a997"
+      }
+    }
+  ],
+  "totalRefund": 4200,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer mistakingly picked this instead of Maggi Star Powder later returned",
+  "date": {
+    "$date": "2025-12-30T20:50:33.817Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-30T20:50:33.818Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-30T20:50:33.818Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6955188819a861d126ed7fb5"
+  },
+  "saleId": {
+    "$oid": "695512025e44f6774fc9fb53"
+  },
+  "invoiceNumber": "1897",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6929b64b1ab3ab37172ab7a4"
+      },
+      "productName": "5Alive Pulpy 30cl",
+      "quantity": 6,
+      "price": 500,
+      "subtotal": 3000,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6955188819a861d126ed7fb6"
+      }
+    }
+  ],
+  "totalRefund": 3000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "wrongly calculated 12pcs instead of 6pcs",
+  "date": {
+    "$date": "2025-12-31T12:35:20.535Z"
+  },
+  "createdAt": {
+    "$date": "2025-12-31T12:35:20.537Z"
+  },
+  "updatedAt": {
+    "$date": "2025-12-31T12:35:20.537Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6956d8df6458a25ec6fc3c14"
+  },
+  "saleId": {
+    "$oid": "6956bf006458a25ec6fba329"
+  },
+  "invoiceNumber": "2042",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69108de3f8e44d16238dadf9"
+      },
+      "productName": "Kisskids Diapers Maxi(9-16kg) 8pcs",
+      "quantity": 2,
+      "price": 1200,
+      "subtotal": 2400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6956d8df6458a25ec6fc3c15"
+      }
+    }
+  ],
+  "totalRefund": 2400,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "Customer wrongly picked size 4 instead of 2 now corrected",
+  "date": {
+    "$date": "2026-01-01T20:28:15.140Z"
+  },
+  "createdAt": {
+    "$date": "2026-01-01T20:28:15.142Z"
+  },
+  "updatedAt": {
+    "$date": "2026-01-01T20:28:15.142Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "695eaab3be72ae6e4b154d7e"
+  },
+  "saleId": {
+    "$oid": "695e67f3be72ae6e4b1516fb"
+  },
+  "invoiceNumber": "2344",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691c38db1d79bd577efa4aef"
+      },
+      "productName": "Visita essence B complexion soap",
+      "quantity": 1,
+      "price": 1500,
+      "subtotal": 1500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695eaab3be72ae6e4b154d7f"
+      }
+    },
+    {
+      "productId": {
+        "$oid": "691c39a71d79bd577efa4af5"
+      },
+      "productName": "Visita essence B carrotte soap",
+      "quantity": 1,
+      "price": 3000,
+      "subtotal": 3000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "695eaab3be72ae6e4b154d80"
+      }
+    }
+  ],
+  "totalRefund": 4500,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer returned those items because of price issue now rectify",
+  "date": {
+    "$date": "2026-01-07T18:49:23.282Z"
+  },
+  "createdAt": {
+    "$date": "2026-01-07T18:49:23.285Z"
+  },
+  "updatedAt": {
+    "$date": "2026-01-07T18:49:23.285Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69767262ed3f53cbb9638eae"
+  },
+  "saleId": {
+    "$oid": "69752ef82b991c79143a1037"
+  },
+  "invoiceNumber": "3131",
+  "items": [
+    {
+      "productId": {
+        "$oid": "695e9a66be72ae6e4b15341d"
+      },
+      "productName": "Esse Compact Black",
+      "quantity": 5,
+      "price": 1300,
+      "subtotal": 6500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69767262ed3f53cbb9638eaf"
+      }
+    }
+  ],
+  "totalRefund": 6500,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "Returned by customer as he mistakingly purchased wrong item",
+  "date": {
+    "$date": "2026-01-25T19:43:30.320Z"
+  },
+  "createdAt": {
+    "$date": "2026-01-25T19:43:30.322Z"
+  },
+  "updatedAt": {
+    "$date": "2026-01-25T19:43:30.322Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "697bc71c44fb98e36af4b77a"
+  },
+  "saleId": {
+    "$oid": "697b77a83ddf9329bc6af037"
+  },
+  "invoiceNumber": "3320",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6921979b7a50622fbca1a781"
+      },
+      "productName": "Mr. V Table Water 75cl",
+      "quantity": 12,
+      "price": 150,
+      "subtotal": 1800,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "697bc71c44fb98e36af4b77b"
+      }
+    }
+  ],
+  "totalRefund": 1800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "1pc of table water wrongly posted as 1pack",
+  "date": {
+    "$date": "2026-01-29T20:46:20.692Z"
+  },
+  "createdAt": {
+    "$date": "2026-01-29T20:46:20.695Z"
+  },
+  "updatedAt": {
+    "$date": "2026-01-29T20:46:20.695Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "697e01f7b0a3411be8b31b95"
+  },
+  "saleId": {
+    "$oid": "697e0123b0a3411be8b2f938"
+  },
+  "invoiceNumber": "3416",
+  "items": [
+    {
+      "productId": {
+        "$oid": "690511b627d1713276b40208"
+      },
+      "productName": "BETA MALT 33CL",
+      "quantity": 24,
+      "price": 540,
+      "subtotal": 12960,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "697e01f7b0a3411be8b31b96"
+      }
+    }
+  ],
+  "totalRefund": 12960,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "cashier mistakenly machined item alongside another item",
+  "date": {
+    "$date": "2026-01-31T13:21:59.185Z"
+  },
+  "createdAt": {
+    "$date": "2026-01-31T13:21:59.187Z"
+  },
+  "updatedAt": {
+    "$date": "2026-01-31T13:21:59.187Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "697fb6c382655f2042f32247"
+  },
+  "saleId": {
+    "$oid": "697facc282655f2042f2b9ae"
+  },
+  "invoiceNumber": "3476",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6929b5431ab3ab37172ab79e"
+      },
+      "productName": "Cocacola Can 33cl",
+      "quantity": 24,
+      "price": 541.67,
+      "subtotal": 13000.079999999998,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "697fb6c382655f2042f32248"
+      }
+    }
+  ],
+  "totalRefund": 13000.079999999998,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted 1pc as 1pack then return",
+  "date": {
+    "$date": "2026-02-01T20:25:39.650Z"
+  },
+  "createdAt": {
+    "$date": "2026-02-01T20:25:39.653Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-01T20:25:39.653Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6980bec394fe311b02f67a5e"
+  },
+  "saleId": {
+    "$oid": "6980a9c894fe311b02f4e0dd"
+  },
+  "invoiceNumber": "3499",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6921979b7a50622fbca1a781"
+      },
+      "productName": "Mr. V Table Water 75cl",
+      "quantity": 12,
+      "price": 150,
+      "subtotal": 1800,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6980bec394fe311b02f67a5f"
+      }
+    }
+  ],
+  "totalRefund": 1800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Wrongly input 1pc as 1pack now corrected",
+  "date": {
+    "$date": "2026-02-02T15:12:03.977Z"
+  },
+  "createdAt": {
+    "$date": "2026-02-02T15:12:03.980Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-02T15:12:03.980Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69822e488d8da1ae42ac126a"
+  },
+  "saleId": {
+    "$oid": "698227a98d8da1ae42abeed5"
+  },
+  "invoiceNumber": "3553",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6929ab541ab3ab37172ab756"
+      },
+      "productName": "Chivita Active Zest Can 330ml",
+      "quantity": 24,
+      "price": 687.5,
+      "subtotal": 16500,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69822e488d8da1ae42ac126b"
+      }
+    }
+  ],
+  "totalRefund": 16500,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted 1pc as 1pack now returned",
+  "date": {
+    "$date": "2026-02-03T17:20:08.128Z"
+  },
+  "createdAt": {
+    "$date": "2026-02-03T17:20:08.130Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-03T17:20:08.130Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6982595bea613ce8bcdcc35e"
+  },
+  "saleId": {
+    "$oid": "69825891ea613ce8bcdc90b3"
+  },
+  "invoiceNumber": "3577",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6921979b7a50622fbca1a781"
+      },
+      "productName": "Mr. V Table Water 75cl",
+      "quantity": 24,
+      "price": 1800,
+      "subtotal": 43200,
+      "type": "wholesale",
+      "packCount": 2,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6982595bea613ce8bcdcc35f"
+      }
+    }
+  ],
+  "totalRefund": 43200,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "System Error",
+  "date": {
+    "$date": "2026-02-03T20:23:55.962Z"
+  },
+  "createdAt": {
+    "$date": "2026-02-03T20:23:55.964Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-03T20:23:55.964Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69a2c9e772ce1f2d49fb3255"
+  },
+  "saleId": {
+    "$oid": "69a2b7e618a0a4c9c5a00846"
+  },
+  "invoiceNumber": "4586",
+  "items": [
+    {
+      "productId": {
+        "$oid": "692ae4eaf32bdb238f349d86"
+      },
+      "productName": "Peak Milk Refill 350g",
+      "quantity": 1,
+      "price": 4700,
+      "subtotal": 4700,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69a2c9e772ce1f2d49fb3256"
+      }
+    }
+  ],
+  "totalRefund": 4700,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Milk replaced with milo refilled, customer picked the wrong item",
+  "date": {
+    "$date": "2026-02-28T10:56:39.567Z"
+  },
+  "createdAt": {
+    "$date": "2026-02-28T10:56:39.569Z"
+  },
+  "updatedAt": {
+    "$date": "2026-02-28T10:56:39.569Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69c191e22331915985a8e2e0"
+  },
+  "saleId": {
+    "$oid": "69c13812299a9ae1e887734d"
+  },
+  "invoiceNumber": "5834",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6910db339fb90ac113d4ac22"
+      },
+      "productName": " Chicken Flavour Powder 400g ",
+      "quantity": 1,
+      "price": 2100,
+      "subtotal": 2100,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69c191e22331915985a8e2e1"
+      }
+    }
+  ],
+  "totalRefund": 2100,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted this instead of Maggi Chicken flavour powder",
+  "date": {
+    "$date": "2026-03-23T19:17:54.530Z"
+  },
+  "createdAt": {
+    "$date": "2026-03-23T19:17:54.533Z"
+  },
+  "updatedAt": {
+    "$date": "2026-03-23T19:17:54.533Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69f2741d195f12c271202c64"
+  },
+  "saleId": {
+    "$oid": "69f23734d71bb6617fdce3f6"
+  },
+  "invoiceNumber": "7860",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6929b64b1ab3ab37172ab7a4"
+      },
+      "productName": "5Alive Pulpy 30cl",
+      "quantity": 1,
+      "price": 550,
+      "subtotal": 550,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69f2741d195f12c271202c65"
+      }
+    }
+  ],
+  "totalRefund": 550,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "",
+  "date": {
+    "$date": "2026-04-29T21:11:57.692Z"
+  },
+  "createdAt": {
+    "$date": "2026-04-29T21:11:57.695Z"
+  },
+  "updatedAt": {
+    "$date": "2026-04-29T21:11:57.695Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "69f666ee60d2df2239d6f4bb"
+  },
+  "saleId": {
+    "$oid": "69f665c760d2df2239d2dd64"
+  },
+  "invoiceNumber": "8055",
+  "items": [
+    {
+      "productId": {
+        "$oid": "693afb0fe4a3df08e1e01196"
+      },
+      "productName": "Family Bread",
+      "quantity": 1,
+      "price": 1300,
+      "subtotal": 1300,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "69f666ee60d2df2239d6f4bc"
+      }
+    }
+  ],
+  "totalRefund": 1300,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted 2 instead of 1 bread , Now bread",
+  "date": {
+    "$date": "2026-05-02T21:04:46.166Z"
+  },
+  "createdAt": {
+    "$date": "2026-05-02T21:04:46.169Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-02T21:04:46.169Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a0393bffe981e8669355568"
+  },
+  "saleId": {
+    "$oid": "6a038800fe981e8669325ea6"
+  },
+  "invoiceNumber": "8471",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6946dc070f2e65abb88acccf"
+      },
+      "productName": "Kilishi Nylon",
+      "quantity": 2,
+      "price": 1200,
+      "subtotal": 2400,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a0393bffe981e8669355569"
+      }
+    }
+  ],
+  "totalRefund": 2400,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Light went off during posting and later reposted, Now returned",
+  "date": {
+    "$date": "2026-05-12T20:55:27.551Z"
+  },
+  "createdAt": {
+    "$date": "2026-05-12T20:55:27.555Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-12T20:55:27.555Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a106c5c7e3b4d1dae43678b"
+  },
+  "saleId": {
+    "$oid": "6a1046817e3b4d1dae435ba4"
+  },
+  "invoiceNumber": "8896",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691b217561e40083d084feed"
+      },
+      "productName": "Dove Glowing Body Wash 500ml",
+      "quantity": 1,
+      "price": 7000,
+      "subtotal": 7000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a106c5c7e3b4d1dae43678c"
+      }
+    }
+  ],
+  "totalRefund": 7000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer mistakingly picked body wash instead of body lotion",
+  "date": {
+    "$date": "2026-05-22T14:46:52.421Z"
+  },
+  "createdAt": {
+    "$date": "2026-05-22T14:46:52.424Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-22T14:46:52.424Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a12077b27656be454306998"
+  },
+  "saleId": {
+    "$oid": "6a11f0e427656be4542eb2c1"
+  },
+  "invoiceNumber": "8958",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911eb284267a40c5af703d2"
+      },
+      "productName": "McVitie`s Dark Cream ",
+      "quantity": 2,
+      "price": 160,
+      "subtotal": 320,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a12077b27656be454306999"
+      }
+    }
+  ],
+  "totalRefund": 320,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Wrongly sold 4 instead of 2 items now reversed",
+  "date": {
+    "$date": "2026-05-23T20:00:59.150Z"
+  },
+  "createdAt": {
+    "$date": "2026-05-23T20:00:59.152Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-23T20:00:59.152Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a1724aa07af60d50ae9e55f"
+  },
+  "saleId": {
+    "$oid": "6a17130a07af60d50ae83545"
+  },
+  "invoiceNumber": "9139",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6911a5504267a40c5af70207"
+      },
+      "productName": "Orbit PepperMint Chewing Gum 14g",
+      "quantity": 2,
+      "price": 800,
+      "subtotal": 1600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a1724aa07af60d50ae9e560"
+      }
+    }
+  ],
+  "totalRefund": 1600,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer return it cos it has expired",
+  "date": {
+    "$date": "2026-05-27T17:06:50.120Z"
+  },
+  "createdAt": {
+    "$date": "2026-05-27T17:06:50.123Z"
+  },
+  "updatedAt": {
+    "$date": "2026-05-27T17:06:50.123Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a247f11074af6118ede2b2e"
+  },
+  "saleId": {
+    "$oid": "6a247e79074af6118ede2b02"
+  },
+  "invoiceNumber": "9664",
+  "items": [
+    {
+      "productId": {
+        "$oid": "693afae4e4a3df08e1e01174"
+      },
+      "productName": "king Bread",
+      "quantity": 1,
+      "price": 2000,
+      "subtotal": 2000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a247f11074af6118ede2b2f"
+      }
+    }
+  ],
+  "totalRefund": 2000,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted king bread instead of family bread",
+  "date": {
+    "$date": "2026-06-06T20:12:01.773Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-06T20:12:01.774Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-06T20:12:01.774Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a286b678f46d483e73e8d55"
+  },
+  "saleId": {
+    "$oid": "6a270ed752b6ba6038eb495d"
+  },
+  "invoiceNumber": "9777",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69146566d1a458103ca684f0"
+      },
+      "productName": "SMA Gold 1 First Infant Milk 400g",
+      "quantity": 1,
+      "price": 13000,
+      "subtotal": 13000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a286b678f46d483e73e8d56"
+      }
+    }
+  ],
+  "totalRefund": 13000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer returned it cos it has expired",
+  "date": {
+    "$date": "2026-06-09T19:37:11.036Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-09T19:37:11.039Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-09T19:37:11.039Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a286bd38f46d483e73e8d7b"
+  },
+  "saleId": {
+    "$oid": "6a282da48f46d483e73c6ac1"
+  },
+  "invoiceNumber": "9811",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691211414267a40c5af70472"
+      },
+      "productName": "Cerelac (Infant Cereals with Milk) 6m",
+      "quantity": 1,
+      "price": 6000,
+      "subtotal": 6000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a286bd38f46d483e73e8d7c"
+      }
+    }
+  ],
+  "totalRefund": 6000,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "Customer Returned one out of the two",
+  "date": {
+    "$date": "2026-06-09T19:38:59.185Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-09T19:38:59.188Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-09T19:38:59.188Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a295128c9c5ddad23b63532"
+  },
+  "saleId": {
+    "$oid": "6a294c3ac9c5ddad23b634a8"
+  },
+  "invoiceNumber": "9863",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6925941d12fcb8172eacf67d"
+      },
+      "productName": "Pearl Red Kidney Beans 400g",
+      "quantity": 1,
+      "price": 1700,
+      "subtotal": 1700,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a295128c9c5ddad23b63533"
+      }
+    }
+  ],
+  "totalRefund": 1700,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "wrongly sold Red kidney instead of farrow",
+  "date": {
+    "$date": "2026-06-10T11:57:28.857Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-10T11:57:28.859Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-10T11:57:28.859Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a2c6a2ffc6381f4022c4a8b"
+  },
+  "saleId": {
+    "$oid": "6a2c263ffc378309dcfaef0c"
+  },
+  "invoiceNumber": "9995",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69299b5b1ab3ab37172ab6ad"
+      },
+      "productName": "Hollandia Sweetened Yoghurt (Plain) 90ml",
+      "quantity": 24,
+      "price": 166.67,
+      "subtotal": 4000.08,
+      "type": "wholesale",
+      "packCount": 1,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a2c6a2ffc6381f4022c4a8c"
+      }
+    }
+  ],
+  "totalRefund": 4000.08,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted pack instead of 1pc",
+  "date": {
+    "$date": "2026-06-12T20:21:03.139Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-12T20:21:03.142Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-12T20:21:03.142Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a2d35cffe0577f4b45f8eb2"
+  },
+  "saleId": {
+    "$oid": "6a2d2610fe0577f4b45f888f"
+  },
+  "invoiceNumber": "10044",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69132e8b0c97fa970b72a4f9"
+      },
+      "productName": "Morning Fresh Liquid (Green) 1000ml",
+      "quantity": 1,
+      "price": 2800,
+      "subtotal": 2800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a2d35cffe0577f4b45f8eb3"
+      }
+    }
+  ],
+  "totalRefund": 2800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "picked Morning Fresh instead of Mama Lemon now returned",
+  "date": {
+    "$date": "2026-06-13T10:49:51.304Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-13T10:49:51.307Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-13T10:49:51.307Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a38e81d46c014953e2215ec"
+  },
+  "saleId": {
+    "$oid": "6a38494cd4c2e42658981549"
+  },
+  "invoiceNumber": "10577",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6910c06b9fb90ac113d4ab7c"
+      },
+      "productName": "Good Mama Detergent 800g",
+      "quantity": 2,
+      "price": 1850,
+      "subtotal": 3700,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a38e81d46c014953e2215ed"
+      }
+    }
+  ],
+  "totalRefund": 3700,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted twice on 21/06/26 but now corrected",
+  "date": {
+    "$date": "2026-06-22T07:45:33.655Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-22T07:45:33.658Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-22T07:45:33.658Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a3ce583989425841e97d7af"
+  },
+  "saleId": {
+    "$oid": "6a3adac8a78947b6e1c5ef5a"
+  },
+  "invoiceNumber": "10673",
+  "items": [
+    {
+      "productId": {
+        "$oid": "69146077d1a458103ca684e1"
+      },
+      "productName": "Peak Milk Filled Evaporated 150g",
+      "quantity": 1,
+      "price": 800,
+      "subtotal": 800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a3ce583989425841e97d7b0"
+      }
+    }
+  ],
+  "totalRefund": 800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted Peak milk instead of Eva Soap cos its the same amount",
+  "date": {
+    "$date": "2026-06-25T08:23:31.941Z"
+  },
+  "createdAt": {
+    "$date": "2026-06-25T08:23:31.944Z"
+  },
+  "updatedAt": {
+    "$date": "2026-06-25T08:23:31.944Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a54a1cf50cc7e6998bd60ec"
+  },
+  "saleId": {
+    "$oid": "6a53e72652303f5772c8a56f"
+  },
+  "invoiceNumber": "11919",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691db653a52b0eb003f34c0c"
+      },
+      "productName": "Cosmo pure sport roll on 60ml",
+      "quantity": 1,
+      "price": 2350,
+      "subtotal": 2350,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a54a1cf50cc7e6998bd60ed"
+      }
+    }
+  ],
+  "totalRefund": 2350,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer returned it in exchange of Tag roll on",
+  "date": {
+    "$date": "2026-07-13T08:29:03.158Z"
+  },
+  "createdAt": {
+    "$date": "2026-07-13T08:29:03.163Z"
+  },
+  "updatedAt": {
+    "$date": "2026-07-13T08:29:03.163Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a70fbb1e7858600c737a855"
+  },
+  "saleId": {
+    "$oid": "6a706782e7858600c72e24b6"
+  },
+  "invoiceNumber": "13316",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6910b5e49fb90ac113d4ab0c"
+      },
+      "productName": "OP-LAN RIZLA (with Filter)",
+      "quantity": 1,
+      "price": 1200,
+      "subtotal": 1200,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a70fbb1e7858600c737a856"
+      }
+    }
+  ],
+  "totalRefund": 1200,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Sold Rizla to customer instead of Aluminium",
+  "date": {
+    "$date": "2026-08-03T20:36:01.963Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-03T20:36:01.967Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-03T20:36:01.967Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a739130151f361e9d9ffb7c"
+  },
+  "saleId": {
+    "$oid": "6a7306eabc29e9eac2e147e3"
+  },
+  "invoiceNumber": "13422",
+  "items": [
+    {
+      "productId": {
+        "$oid": "693afb0fe4a3df08e1e01196"
+      },
+      "productName": "Family Bread",
+      "quantity": 1,
+      "price": 1300,
+      "subtotal": 1300,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a739130151f361e9d9ffb7d"
+      }
+    }
+  ],
+  "totalRefund": 1300,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly sold 3 instead of 2",
+  "date": {
+    "$date": "2026-08-05T19:38:24.902Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-05T19:38:24.904Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-05T19:38:24.904Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a7b73c9957d669525f302ea"
+  },
+  "saleId": {
+    "$oid": "6a7b6cdf957d669525f1ff08"
+  },
+  "invoiceNumber": "13778",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691b595861e40083d08500e1"
+      },
+      "productName": "Miracle white body lotion 250ml",
+      "quantity": 1,
+      "price": 2500,
+      "subtotal": 2500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a7b73c9957d669525f302eb"
+      }
+    }
+  ],
+  "totalRefund": 2500,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer Hasn`t concluded yet on the cream to buy ,later changed her mind",
+  "date": {
+    "$date": "2026-08-11T19:11:05.838Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-11T19:11:05.842Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-11T19:11:05.842Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a7b75d4957d669525f30482"
+  },
+  "saleId": {
+    "$oid": "6a7b7530957d669525f30461"
+  },
+  "invoiceNumber": "13785",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6a51059fd9a12ed64f6fcc2c"
+      },
+      "productName": "Cocacola Pet 1l",
+      "quantity": 1,
+      "price": 850,
+      "subtotal": 850,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a7b75d4957d669525f30483"
+      }
+    }
+  ],
+  "totalRefund": 850,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Posted before on invoice #13778 and now double posted",
+  "date": {
+    "$date": "2026-08-11T19:19:48.955Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-11T19:19:48.956Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-11T19:19:48.956Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a7e0961070679e7120a9953"
+  },
+  "saleId": {
+    "$oid": "6a7de2b0070679e7120992a2"
+  },
+  "invoiceNumber": "13862",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6926f9c6fddb8a390dd5297b"
+      },
+      "productName": "Kulikuli Small Nylon",
+      "quantity": 1,
+      "price": 600,
+      "subtotal": 600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a7e0961070679e7120a9954"
+      }
+    }
+  ],
+  "totalRefund": 600,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Mistakingly posted Kulikuli instead of 5alive",
+  "date": {
+    "$date": "2026-08-13T18:13:53.735Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-13T18:13:53.738Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-13T18:13:53.738Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a8614c1fd415286f75d697a"
+  },
+  "saleId": {
+    "$oid": "6a860ae7b2336111b07d1551"
+  },
+  "invoiceNumber": "14195",
+  "items": [
+    {
+      "productId": {
+        "$oid": "692acebef32bdb238f349bb8"
+      },
+      "productName": "Fruit Parfait",
+      "quantity": 2,
+      "price": 4000,
+      "subtotal": 8000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a8614c1fd415286f75d697b"
+      }
+    }
+  ],
+  "totalRefund": 8000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Light went off during the transaction became double posted",
+  "date": {
+    "$date": "2026-08-19T20:40:33.179Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-19T20:40:33.184Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-19T20:40:33.184Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a875e5d820086576ec64fc0"
+  },
+  "saleId": {
+    "$oid": "6a874e66820086576ec27897"
+  },
+  "invoiceNumber": "14249",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6929bf211ab3ab37172ab868"
+      },
+      "productName": "Fanice Fan Milk 250ml",
+      "quantity": 1,
+      "price": 1500,
+      "subtotal": 1500,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a875e5d820086576ec64fc1"
+      }
+    }
+  ],
+  "totalRefund": 1500,
+  "refundMethod": "Cash",
+  "processedBy": "Cashier1",
+  "reason": "Customer changed her mind to Big one",
+  "date": {
+    "$date": "2026-08-20T20:06:53.175Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-20T20:06:53.178Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-20T20:06:53.178Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a89f1ccafc34c03977ea019"
+  },
+  "saleId": {
+    "$oid": "6a89e50cafc34c03977e330a"
+  },
+  "invoiceNumber": "14400",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691da31ca52b0eb003f34b21"
+      },
+      "productName": "Amouage interlude 100ml perfume",
+      "quantity": 1,
+      "price": 8000,
+      "subtotal": 8000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a89f1ccafc34c03977ea01a"
+      }
+    }
+  ],
+  "totalRefund": 8000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer changed her mind and picked another perfume",
+  "date": {
+    "$date": "2026-08-22T19:00:28.171Z"
+  },
+  "createdAt": {
+    "$date": "2026-08-22T19:00:28.174Z"
+  },
+  "updatedAt": {
+    "$date": "2026-08-22T19:00:28.174Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a97246777348a7c313572c0"
+  },
+  "saleId": {
+    "$oid": "6a971df477348a7c3134e33b"
+  },
+  "invoiceNumber": "15031",
+  "items": [
+    {
+      "productId": {
+        "$oid": "691dff9554895495c207797f"
+      },
+      "productName": "Pure Black Spray 200ml",
+      "quantity": 1,
+      "price": 3800,
+      "subtotal": 3800,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a97246777348a7c313572c1"
+      }
+    }
+  ],
+  "totalRefund": 3800,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Cashier thought it was 2 not knowing that the other one is Riggs Spray",
+  "date": {
+    "$date": "2026-09-01T19:15:51.194Z"
+  },
+  "createdAt": {
+    "$date": "2026-09-01T19:15:51.196Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-01T19:15:51.196Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6a9f1659f732a4543164d71d"
+  },
+  "saleId": {
+    "$oid": "6a9eed58f732a4543163b365"
+  },
+  "invoiceNumber": "15355",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6a89e9d2afc34c03977e51a6"
+      },
+      "productName": "St. Kuti Rizla with Filter",
+      "quantity": 1,
+      "price": 1000,
+      "subtotal": 1000,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6a9f1659f732a4543164d71e"
+      }
+    }
+  ],
+  "totalRefund": 1000,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer returned it immediately for another good",
+  "date": {
+    "$date": "2026-09-07T19:54:01.493Z"
+  },
+  "createdAt": {
+    "$date": "2026-09-07T19:54:01.496Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-07T19:54:01.496Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6aa03184566dba885dcd4d65"
+  },
+  "saleId": {
+    "$oid": "6aa0308c566dba885dcb992d"
+  },
+  "invoiceNumber": "15393",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6926f858fddb8a390dd5296f"
+      },
+      "productName": "Platain Chips Nylon Big",
+      "quantity": 1,
+      "price": 600,
+      "subtotal": 600,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6aa03184566dba885dcd4d66"
+      }
+    }
+  ],
+  "totalRefund": 600,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Double posted with inv:14385",
+  "date": {
+    "$date": "2026-09-08T16:02:12.338Z"
+  },
+  "createdAt": {
+    "$date": "2026-09-08T16:02:12.341Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-08T16:02:12.341Z"
+  },
+  "__v": 0
+},
+{
+  "_id": {
+    "$oid": "6ab6e3a59cf01120f97a485e"
+  },
+  "saleId": {
+    "$oid": "6ab6de3e9cf01120f979ad3e"
+  },
+  "invoiceNumber": "16315",
+  "items": [
+    {
+      "productId": {
+        "$oid": "6a73780cbc29e9eac2e64ab5"
+      },
+      "productName": "Afzal Coconut Flavour",
+      "quantity": 1,
+      "price": 1750,
+      "subtotal": 1750,
+      "type": "retail",
+      "packCount": 0,
+      "sellingPricePerPiece": null,
+      "_id": {
+        "$oid": "6ab6e3a59cf01120f97a485f"
+      }
+    }
+  ],
+  "totalRefund": 1750,
+  "refundMethod": "Bank Transfer",
+  "processedBy": "Cashier1",
+  "reason": "Customer mistakingly picked flavour instead of shisha coal",
+  "date": {
+    "$date": "2026-09-25T21:12:05.863Z"
+  },
+  "createdAt": {
+    "$date": "2026-09-25T21:12:05.865Z"
+  },
+  "updatedAt": {
+    "$date": "2026-09-25T21:12:05.865Z"
+  },
+  "__v": 0
+}]
