@@ -31,6 +31,28 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const router = useRouter()
   const pathname = usePathname()
   const { user, permissions } = useAuth()
+  const navRef = React.useRef<HTMLElement>(null)
+
+  // Save sidebar scroll position before navigation, restore on mount
+  React.useEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+
+    // Restore scroll position from sessionStorage
+    const savedScroll = sessionStorage.getItem('sidebarScrollTop')
+    if (savedScroll) {
+      requestAnimationFrame(() => {
+        nav.scrollTop = parseInt(savedScroll, 10)
+      })
+    }
+
+    // Save scroll position on scroll
+    const handleScroll = () => {
+      sessionStorage.setItem('sidebarScrollTop', String(nav.scrollTop))
+    }
+    nav.addEventListener('scroll', handleScroll, { passive: true })
+    return () => nav.removeEventListener('scroll', handleScroll)
+  }, [pathname])
 
   // Mobile drawer
   return (
@@ -84,7 +106,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         </div>
 
         {/* Nav groups */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-5 custom-scroll">
+        <nav ref={navRef} className="flex-1 overflow-y-auto py-3 px-2 space-y-5 custom-scroll">
           {POS_NAV.map((group) => {
             const visibleItems = group.items.filter((item) => {
               if (!item.permission) return true
@@ -109,7 +131,13 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                       <Link
                         key={item.id}
                         href={item.href}
-                        onClick={onCloseMobile}
+                        onClick={() => {
+                          // Save scroll position before navigating away
+                          if (navRef.current) {
+                            sessionStorage.setItem('sidebarScrollTop', String(navRef.current.scrollTop))
+                          }
+                          onCloseMobile()
+                        }}
                         className={`
                           group flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium
                           transition-all relative

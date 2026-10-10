@@ -105,6 +105,7 @@ export function POSView() {
   const [showSuspendedCarts, setShowSuspendedCarts] = React.useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
   const [productCache, setProductCache] = React.useState<ProductRow[]>([])
+  const [discountSettings, setDiscountSettings] = React.useState<{ enabled: boolean; rate: number }>({ enabled: false, rate: 0 })
 
 
   // Exit button — logout cashier (they can't access dashboard), or send admin/manager back
@@ -179,6 +180,12 @@ export function POSView() {
     api.get<ProductRow[]>('/api/products').then(res => {
       setProductCache(Array.isArray(res) ? res : [])
     }).catch(() => { })
+  }, [])
+
+  React.useEffect(() => {
+    api.get<{ enabled: boolean; rate: number }>('/api/settings/discount')
+      .then(setDiscountSettings)
+      .catch(() => { })
   }, [])
 
 
@@ -313,7 +320,7 @@ export function POSView() {
     setCheckingOut(true)
     try {
       const items = cart.map((c) => ({ productId: c.productId, quantity: c.quantity, price: c.price, type: c.type, packCount: c.packCount, sellingPricePerPiece: c.sellingPricePerPiece }))
-      const result = await api.post<{ invoiceNumber: string }>('/api/sales', { items, paymentMode: cartPaymentMode, customerId: cartCustomer?.id || undefined, cashierId: user.id, cashierName: user.username })
+      const result = await api.post<{ invoiceNumber: string }>('/api/sales', { items, paymentMode: cartPaymentMode, customerId: cartCustomer?.id || undefined, cashierId: user.id, cashierName: user.username, discount: discountAmount })
       toast.success(`Sale completed: ${result.invoiceNumber}`)
       setLastInvoice(result.invoiceNumber)
       if (typeof window !== 'undefined') sessionStorage.setItem('grox:lastInvoice', result.invoiceNumber)
@@ -325,6 +332,10 @@ export function POSView() {
 
   const subtotal = cart.reduce((acc, c) => acc + c.subtotal, 0)
   const totalItems = cart.reduce((acc, c) => acc + c.quantity, 0)
+  const discountAmount = discountSettings.enabled && discountSettings.rate > 0
+    ? (subtotal * discountSettings.rate) / 100
+    : 0
+  const total = subtotal - discountAmount
 
   if (!canScan) {
     return (
@@ -473,7 +484,7 @@ export function POSView() {
               </div>
 
               {/* Cart items — NUMBERED */}
-              <div className="flex-1 overflow-y-auto custom-scroll px-3 py-2 min-h-[200px]">
+              <div className="flex-1 overflow-y-auto custom-scroll px-2 py-1.5 min-h-0">
                 {cart.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-full text-center text-sm text-muted-foreground py-8">
                     <ShoppingCart className="h-10 w-10 mb-2 opacity-40" />
@@ -484,7 +495,7 @@ export function POSView() {
                   <AnimatePresence initial={false}>
                     {cart.map((item, index) => (
                       <motion.div key={`${item.productId}-${item.type}`} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 30 }}
-                        className="rounded-lg border border-border/40 bg-background/40 mb-2 p-2.5">
+                        className="rounded-md border border-border/40 bg-background/40 mb-1.5 p-2">
                         <div className="flex items-start justify-between gap-2 mb-2">
                           <div className="flex items-start gap-2 min-w-0">
                             <div className="shrink-0 h-6 w-6 rounded-full bg-brand-gradient text-white text-[11px] font-bold flex items-center justify-center">{index + 1}</div>
@@ -497,17 +508,17 @@ export function POSView() {
                         </div>
                         <div className="flex items-center justify-between gap-2 pl-8">
                           <div className="flex items-center gap-1">
-                            <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)))}><Minus className="h-3 w-3" /></Button>
-                            <Input className="h-7 w-14 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n) }} />
-                            <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1))}><Plus className="h-3 w-3" /></Button>
+                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)))}><Minus className="h-2.5 w-2.5" /></Button>
+                            <Input className="h-6 w-12 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n) }} />
+                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1))}><Plus className="h-2.5 w-2.5" /></Button>
                           </div>
                           <div className="text-right">
-                            <div className="text-xs font-mono text-muted-foreground">
+                            <div className="text-[10px] font-mono text-muted-foreground">
                               {item.type === 'WHOLESALE'
-                                ? `${item.quantity} pcs × ${formatNGN(item.price)} = ${formatNGN(item.subtotal)}`
+                                ? `${item.quantity}pcs × ${formatNGN(item.price)}`
                                 : `${formatNGN(item.price)} ea`}
                             </div>
-                            <div className="text-sm font-semibold">{formatNGN(item.subtotal)}</div>
+                            <div className="text-xs font-semibold">{formatNGN(item.subtotal)}</div>
                           </div>
                         </div>
                       </motion.div>
@@ -519,7 +530,13 @@ export function POSView() {
               {/* Totals + payment + checkout */}
               <div className="border-t border-border/40 px-4 py-3 space-y-2 shrink-0">
                 <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span className="font-medium">{formatNGN(subtotal)}</span></div>
-                <div className="flex items-center justify-between text-base font-bold"><span>Total</span><span className="text-primary">{formatNGN(subtotal)}</span></div>
+                {discountAmount > 0 && (
+                  <div className="flex items-center justify-between text-sm text-emerald-600">
+                    <span>Discount ({discountSettings.rate}%)</span>
+                    <span>−{formatNGN(discountAmount)}</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between text-base font-bold"><span>Total</span><span className="text-primary">{formatNGN(total)}</span></div>
                 <div>
                   <Label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1 block">Payment</Label>
                   <div className="grid grid-cols-3 gap-1">
@@ -535,7 +552,7 @@ export function POSView() {
                 </div>
                 {canCheckout && (
                   <Button onClick={handleCheckoutClick} disabled={cart.length === 0 || checkingOut} className="w-full h-11">
-                    {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(subtotal)}</>}
+                    {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(total)}</>}
                   </Button>
                 )}
                 {lastInvoice && <Button variant="outline" onClick={() => setActiveView('receipt')} className="w-full h-9 text-xs"><ReceiptIcon className="h-3.5 w-3.5" /> Last: {lastInvoice}</Button>}
@@ -661,7 +678,10 @@ export function POSView() {
             <Separator className="border-dashed" />
             <div className="space-y-1">
               <div className="flex justify-between"><span>Subtotal:</span><span>{formatNGN(subtotal)}</span></div>
-              <div className="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>{formatNGN(subtotal)}</span></div>
+              {discountAmount > 0 && (
+                <div className="flex justify-between text-emerald-600"><span>Discount ({discountSettings.rate}%):</span><span>−{formatNGN(discountAmount)}</span></div>
+              )}
+              <div className="flex justify-between font-bold text-sm"><span>TOTAL:</span><span>{formatNGN(total)}</span></div>
             </div>
             <Separator className="border-dashed" />
             <div className="text-center text-[10px] text-muted-foreground">{DEFAULT_STORE.receiptFooter}</div>

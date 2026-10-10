@@ -64,7 +64,6 @@ const TYPE_BADGES: Record<string, string> = {
   adjustment: "bg-amber-500/15 text-amber-500 border-amber-500/30",
 };
 
-const PAGE_SIZE = 20;
 
 export default function StockMovementsPage() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
@@ -72,6 +71,7 @@ export default function StockMovementsPage() {
   const [products, setProducts] = React.useState<Product[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [submitting, setSubmitting] = React.useState(false);
+  const [pageSize, setPageSize] = React.useState(20);
 
   const [selectedProduct, setSelectedProduct] = React.useState<Product | null>(null);
   const [productSearch, setProductSearch] = React.useState("");
@@ -157,8 +157,8 @@ export default function StockMovementsPage() {
   }, [movements, filterType]);
 
   const total = filtered.length;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const pageData = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const pageData = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   function exportCSV() {
     const headers = ["Date", "Product", "SKU", "Type", "Qty", "Balance", "Reason", "Reference", "Recorded By"];
@@ -294,11 +294,11 @@ export default function StockMovementsPage() {
                       <TableBody>
                         {pageData.map((m, i) => (
                           <TableRow key={m.id}>
-                            <TableCell className="text-xs text-muted-foreground font-mono">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground font-mono">{(page - 1) * pageSize + i + 1}</TableCell>
                             <TableCell className="text-xs">{formatDateTime(m.createdAt)}</TableCell>
                             <TableCell><div className="text-sm font-medium">{m.product?.name || "—"}</div><div className="text-[10px] text-muted-foreground font-mono">{m.product?.sku || ""}</div></TableCell>
                             <TableCell><Badge variant="outline" className={`text-[10px] ${TYPE_BADGES[m.type] || ""}`}>{(m.type || "").toUpperCase()}</Badge></TableCell>
-                            <TableCell className="text-right text-sm font-medium text-rose-500">-{m.quantity}</TableCell>
+                            <TableCell className={`text-right text-sm font-medium ${m.type === 'out' ? 'text-rose-500' : 'text-emerald-500'}`}>{m.type === 'out' ? `-${m.quantity}` : `+${m.quantity}`}</TableCell>
                             <TableCell className="text-right text-sm font-mono">{m.balanceAfter}</TableCell>
                             <TableCell className="text-sm">{m.reason}</TableCell>
                             <TableCell className="hidden md:table-cell text-xs font-mono text-muted-foreground">{m.reference || "—"}</TableCell>
@@ -308,9 +308,23 @@ export default function StockMovementsPage() {
                       </TableBody>
                     </Table>
                   )}
-                  {total > PAGE_SIZE && (
+                  {total > 0 && (
                     <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
-                      <div className="text-xs text-muted-foreground">Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</div>
+                      <div className="flex items-center gap-3">
+                        <div className="text-xs text-muted-foreground">Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}</div>
+                        <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(parseInt(v, 10)); setPage(1); }}>
+                          <SelectTrigger className="h-7 w-[80px] text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="10">10 / page</SelectItem>
+                            <SelectItem value="20">20 / page</SelectItem>
+                            <SelectItem value="50">50 / page</SelectItem>
+                            <SelectItem value="100">100 / page</SelectItem>
+                            <SelectItem value="200">200 / page</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
                       <div className="flex gap-1">
                         <Button variant="outline" size="icon" className="h-7 w-7" disabled={page === 1} onClick={() => setPage(p => p - 1)}><ChevronLeft className="h-3.5 w-3.5" /></Button>
                         <div className="flex items-center px-2 text-xs">{page} / {totalPages}</div>

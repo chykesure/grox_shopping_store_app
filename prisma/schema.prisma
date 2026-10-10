@@ -334,6 +334,8 @@ model Company {
   currencySymbol String   @default("₦")
   taxRate        Float    @default(0)
   receiptFooter  String?
+  discountEnabled Boolean  @default(false)   // ← ADD
+  discountRate   Float    @default(0)         // ← ADD (percentage)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }

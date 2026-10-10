@@ -101,6 +101,8 @@ function CompanyTab() {
   const [currencySymbol, setCurrencySymbol] = React.useState('₦')
   const [taxRate, setTaxRate] = React.useState(0)
   const [receiptFooter, setReceiptFooter] = React.useState('')
+  const [discountEnabled, setDiscountEnabled] = React.useState(false)
+  const [discountRate, setDiscountRate] = React.useState(0)
 
   React.useEffect(() => {
     api.get<CompanyInfo>('/api/company')
@@ -118,6 +120,14 @@ function CompanyTab() {
       })
       .finally(() => setLoading(false))
       .catch(() => setLoading(false))
+
+    // Fetch discount settings
+    api.get<{ enabled: boolean; rate: number }>('/api/settings/discount')
+      .then((d) => {
+        setDiscountEnabled(d.enabled)
+        setDiscountRate(d.rate)
+      })
+      .catch(() => { })
   }, [])
 
   function onLogo(e: React.ChangeEvent<HTMLInputElement>) {
@@ -146,7 +156,12 @@ function CompanyTab() {
         taxRate,
         receiptFooter: receiptFooter || null,
       })
-      toast.success('Company settings saved')
+      // Also save discount settings (admin-only via API)
+      await api.post('/api/settings/discount', {
+        enabled: discountEnabled,
+        rate: discountRate,
+      })
+      toast.success('Company settings saved (including discount)')
     } catch {
       // handled
     } finally {
@@ -229,6 +244,36 @@ function CompanyTab() {
             <div className="sm:col-span-2">
               <Label className="text-xs">Receipt footer</Label>
               <Textarea rows={2} value={receiptFooter} onChange={(e) => setReceiptFooter(e.target.value)} placeholder="Thank you for shopping with us!" />
+            </div>
+
+            {/* Discount settings — admin controlled */}
+            <div className="sm:col-span-2 border-t border-border/40 pt-3 mt-1 rounded-lg bg-muted/20 p-3">
+              <div className="flex items-center justify-between mb-2">
+                <div>
+                  <Label className="text-xs flex items-center gap-1 font-semibold">
+                    <Percent className="h-3 w-3" /> Discount Settings
+                  </Label>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    When enabled, a discount is automatically applied to all POS sales. Only admins can change this.
+                  </p>
+                </div>
+                <Switch checked={discountEnabled} onCheckedChange={setDiscountEnabled} />
+              </div>
+              {discountEnabled && (
+                <div className="flex items-center gap-3 mt-2 pl-1">
+                  <Label className="text-xs shrink-0">Discount rate</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    value={discountRate}
+                    onChange={(e) => setDiscountRate(Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)))}
+                    className="w-24"
+                  />
+                  <span className="text-xs text-muted-foreground">% off subtotal (e.g., 5 = 5% off)</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
