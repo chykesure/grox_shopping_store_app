@@ -79,8 +79,8 @@ function loadMongoProductFallback(): Map<string, { costPrice: number; name?: str
       './products.json',
     ]
     for (const c of candidates) {
-      if (!fs.existsSync(c)) continue
-      const raw = JSON.parse(fs.readFileSync(c, 'utf8'))
+      if (!fs.existsSync(/*turbopackIgnore: true*/ c)) continue
+      const raw = JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ c, 'utf8'))
       if (!Array.isArray(raw)) continue
       const map = new Map<string, { costPrice: number; name?: string; sku?: string | null }>()
       for (const p of raw) {

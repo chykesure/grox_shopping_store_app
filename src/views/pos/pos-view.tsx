@@ -2,6 +2,7 @@
 'use client'
 
 import * as React from 'react'
+import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
 import {
@@ -77,7 +78,8 @@ function getProductIcon(name: string) {
 }
 
 export function POSView() {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const router = useRouter()
   const {
     cart, addToCart, updateCartQty, removeFromCart, clearCart,
     cartCustomer, setCartCustomer, cartPaymentMode, setCartPaymentMode,
@@ -103,6 +105,25 @@ export function POSView() {
   const [showSuspendedCarts, setShowSuspendedCarts] = React.useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
   const [productCache, setProductCache] = React.useState<ProductRow[]>([])
+
+
+  // Exit button — logout cashier (they can't access dashboard), or send admin/manager back
+  const handleExit = async () => {
+    if (user?.role === 'CASHIER') {
+      // Cashier can't access dashboard — log them out
+      try {
+        await fetch('/api/auth/logout', { method: 'POST' })
+      } catch (e) {
+        console.error('Logout API error:', e)
+      }
+      await logout()
+      router.push('/login')
+    } else {
+      // Admin/Manager — go back to dashboard
+      setActiveView('dashboard')
+    }
+  }
+
 
   function suspendCart() {
     if (cart.length === 0) return
@@ -330,7 +351,7 @@ export function POSView() {
               <ListOrdered className="h-3.5 w-3.5" /> {suspendedCarts.length} Parked
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={() => setActiveView('dashboard')}>
+          <Button variant="ghost" size="sm" onClick={handleExit}>
             <ArrowLeftRight className="h-3.5 w-3.5" /> Exit
           </Button>
         </div>

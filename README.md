@@ -51,3 +51,25 @@ Output will be in the `release/` directory.
 - Electron 33 for desktop app
 - Recharts for data visualization
 - Framer Motion for animations
+
+
+
+
+# Kill everything
+Get-Process "Grox POS" -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 5
+
+# Clean
+Remove-Item -Recurse -Force .\dist -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\Programs\Grox POS" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:APPDATA\grox-pos" -ErrorAction SilentlyContinue
+
+# Rebuild
+node scripts/electron-build.js
+
+# Install
+& "C:\Users\Pascal\Documents\mypro\GROX-APP\dist\Grox-POS-Setup-0.2.1.exe"
+
+# Launch
+& "$env:LOCALAPPDATA\Programs\Grox POS\Grox POS.exe"

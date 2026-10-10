@@ -3,6 +3,7 @@
 'use client'
 
 import * as React from 'react'
+import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles, Store, ArrowRight, Loader2 } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
@@ -14,6 +15,7 @@ import { APP_NAME } from '@/lib/constants'
 
 export function LoginView() {
   const { login } = useAuth()
+  const router = useRouter()
   const [emailOrUsername, setEmailOrUsername] = React.useState('')
   const [password, setPassword] = React.useState('')
   const [showPassword, setShowPassword] = React.useState(false)
@@ -32,8 +34,10 @@ export function LoginView() {
     setLoading(true)
     try {
       const user = await login(emailOrUsername, password)
-      // Replace the loading popup with a success message
       toast.success(`Welcome back, ${user.username}! You are now signed in.`, { id: loadingId })
+
+      // All roles go to home — AppShell auto-switches CASHIER to POS view
+      router.push('/')
     } catch (err: any) {
       // Replace the loading popup with a specific error message
       const message = err?.message || err?.error || 'Login failed. Please check your credentials and try again.'

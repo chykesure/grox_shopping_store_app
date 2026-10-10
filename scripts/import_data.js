@@ -20,10 +20,9 @@ const FIELD_MAPPINGS = {
   LedgerEntry: {
     product: 'productId', supplier: 'supplierId',
     quantityAdded: 'quantityIn', balanceAfterStock: 'balanceAfter',
-    quantitySold: 'quantityOut',
+    quantitySold: 'quantityOut',  // NEW: for productledgers
   },
   SalesReturn: { processedBy: 'processedById' },
-  Sale: { cashier: 'cashierName' },  // ← ADD THIS LINE
 };
 
 const DROP_FIELDS = {
@@ -161,7 +160,7 @@ async function main() {
 
       console.log('  Records: ' + records.length);
 
-      try { await prisma.$executeRawUnsafe('DELETE FROM "' + sqliteTable + '"'); } catch { }
+      try { await prisma.$executeRawUnsafe('DELETE FROM "' + sqliteTable + '"'); } catch {}
 
       let imported = 0;
       let skipped = 0;

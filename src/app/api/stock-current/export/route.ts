@@ -12,43 +12,64 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const format = (searchParams.get("format") || "xlsx").toLowerCase();
 
+    // Stock model has NO Prisma relation to Product — fetch separately and join in JS
+    // (same pattern as the /api/stock-current route)
     const stocks = await db.stock.findMany({
-      include: {
-        product: {
-          select: {
-            id: true,
-            name: true,
-            sku: true,
-            category: true,
-            minQty: true,
-            maxQty: true,
-            costPrice: true,
-            sellingPrice: true,
-          },
-        },
-      },
       orderBy: { updatedAt: "desc" },
     });
 
+    // Batch fetch products
+    const productIds = Array.from(new Set(stocks.map(s => s.productId).filter(Boolean)));
+    const products = productIds.length > 0
+      ? await db.product.findMany({
+        where: { id: { in: productIds } },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          categoryId: true,
+          minQty: true,
+          maxQty: true,
+          costPrice: true,
+          sellingPrice: true,
+        },
+      })
+      : [];
+    const productMap = new Map(products.map(p => [p.id, p]));
+
+    // Fetch categories for name lookup
+    const categoryIds = Array.from(new Set(products.map(p => p.categoryId).filter(Boolean))) as string[];
+    const categories = categoryIds.length > 0
+      ? await db.category.findMany({ where: { id: { in: categoryIds } }, select: { id: true, name: true } })
+      : [];
+    const categoryMap = new Map(categories.map(c => [c.id, c.name]));
+
+    // Deduplicate by productId (keep the newest — stocks are sorted by updatedAt desc)
     const seen = new Map<string, any>();
     for (const s of stocks) {
       if (!seen.has(s.productId)) seen.set(s.productId, s);
     }
 
     const rows = Array.from(seen.values()).map((s, i) => {
-      const qty = s.stockBalance ?? 0;
-      const min = s.product?.minQty ?? 0;
+      const p = productMap.get(s.productId);
+      const qty = s.stockBalance ?? s.quantity ?? 0;
+      const min = p?.minQty ?? 0;
       const status =
         qty <= 0 ? "Out of Stock" : qty <= min ? "Low Stock" : "In Stock";
+
+      const productName = s.productName ?? p?.name ?? "";
+      const sku = s.sku ?? p?.sku ?? "";
+      const catName = p?.categoryId ? (categoryMap.get(p.categoryId) ?? "") : "";
+
       return {
         "#": i + 1,
-        Product: s.productName ?? s.product?.name ?? "",
-        SKU: s.sku ?? s.product?.sku ?? "",
-        Category: s.product?.category ?? "",
+        Product: productName,
+        SKU: sku,
+        Category: catName,
         Quantity: qty,
-        "Cost Price": s.costPrice ?? s.product?.costPrice ?? 0,
-        "Selling Price": s.sellingPrice ?? s.product?.sellingPrice ?? 0,
-        "Total Value": qty * (s.costPrice ?? s.product?.costPrice ?? 0),
+        "Cost Price": s.costPrice ?? p?.costPrice ?? 0,
+        "Selling Price": s.sellingPrice ?? p?.sellingPrice ?? 0,
+        "Total Value": qty * (s.costPrice ?? p?.costPrice ?? 0),
         Location: s.location ?? "Main",
         Status: status,
       };
@@ -143,7 +164,8 @@ export async function GET(req: NextRequest) {
       doc.end();
       const pdfBuffer = await pdfDone;
 
-      return new NextResponse(pdfBuffer, {
+      // Convert Buffer to Uint8Array to satisfy NextResponse's BodyInit type
+      return new NextResponse(new Uint8Array(pdfBuffer), {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
@@ -171,7 +193,8 @@ export async function GET(req: NextRequest) {
     XLSX.utils.book_append_sheet(wb, ws, "Current Stock");
 
     const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
-    return new NextResponse(buf, {
+    // Convert Buffer to Uint8Array to satisfy NextResponse's BodyInit type
+    return new NextResponse(new Uint8Array(buf), {
       status: 200,
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

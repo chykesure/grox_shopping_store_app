@@ -1,64 +1,61 @@
-const { PrismaClient } = require("@prisma/client");
-const bcrypt = require("bcryptjs");
+const { PrismaClient } = require('@prisma/client');
+const crypto = require('crypto');
+const prisma = new PrismaClient();
 
 async function main() {
-  const prisma = new PrismaClient();
   try {
-    console.log("=== Current users in DB ===");
-    const users = await prisma.$queryRawUnsafe(
-      `SELECT id, email, username, "fullName", role, status
-       FROM "User" ORDER BY id`
+    // 1. Reset all passwords to scrypt for "password123"
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync('password123', salt, 64).toString('hex');
+    const scryptHash = 'scrypt:' + salt + ':' + hash;
+    const result = await prisma.$executeRawUnsafe(
+      `UPDATE "User" SET "passwordHash" = ?, "forcePasswordChange" = 0, status = ?`,
+      scryptHash, 'ACTIVE'
     );
-    console.log("Total:", users.length, "user(s)");
-    users.forEach(u =>
-      console.log(` - ${u.email} | username=${u.username} | name=${u.fullName || "—"} | role=${u.role} | status=${u.status}`)
-    );
+    console.log(`Reset ${result} users to password123 (scrypt format)`);
 
-    if (users.length === 0) {
-      console.log("\nNo users found. Need to seed fresh admin.");
-      // Create a fresh admin user
-      const hash = bcrypt.hashSync("password123", 10);
-      const now = new Date().toISOString();
-      await prisma.$executeRawUnsafe(
-        `INSERT INTO "User" (
-          id, email, username, "passwordHash", "fullName",
-          role, status, "forcePasswordChange",
-          "basicSalary", allowances, deductions,
-          "createdAt", "updatedAt"
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        "admin-001", "admin@grox.com", "admin", hash, "System Administrator",
-        "ADMIN", "ACTIVE", 0,
-        0, 0, 0,
-        now, now
-      );
-      console.log("\nCreated fresh admin: admin@grox.com / password123");
-      return;
+    // 2. Normalize roles
+    const roleFixes = [
+      { from: 'SUPER-ADMIN', to: 'ADMIN' },
+      { from: 'Super-Admin', to: 'ADMIN' },
+      { from: 'SuperAdmin',  to: 'ADMIN' },
+      { from: 'super-admin', to: 'ADMIN' },
+      { from: 'Manager',     to: 'MANAGER' },
+      { from: 'manager',     to: 'MANAGER' },
+      { from: 'Cashier',     to: 'CASHIER' },
+      { from: 'cashier',     to: 'CASHIER' },
+    ];
+    for (const { from, to } of roleFixes) {
+      const r = await prisma.$executeRawUnsafe(`UPDATE "User" SET role = ? WHERE role = ?`, to, from);
+      if (r > 0) console.log(`  Role: ${from} -> ${to} (${r} users)`);
     }
 
-    // Reset ALL passwords to password123
-    const hash = bcrypt.hashSync("password123", 10);
-    const updated = await prisma.$executeRawUnsafe(
-      `UPDATE "User" SET "passwordHash" = ?, "forcePasswordChange" = 0`,
-      hash
-    );
-    console.log(`\nReset password for ${updated} user(s) to "password123".`);
+    // 3. Normalize status
+    const statusFixes = [
+      { from: 'Active', to: 'ACTIVE' },
+      { from: 'active', to: 'ACTIVE' },
+      { from: 'Inactive', to: 'INACTIVE' },
+    ];
+    for (const { from, to } of statusFixes) {
+      const r = await prisma.$executeRawUnsafe(`UPDATE "User" SET status = ? WHERE status = ?`, to, from);
+      if (r > 0) console.log(`  Status: ${from} -> ${to} (${r} users)`);
+    }
 
-    // Show final users
-    console.log("\n=== Login credentials (all passwords: password123) ===");
-    const finalUsers = await prisma.$queryRawUnsafe(
-      `SELECT email, username, role FROM "User" ORDER BY role`
+    // 4. Show final users
+    const users = await prisma.$queryRawUnsafe(
+      `SELECT username, email, role, status FROM "User" ORDER BY role, username`
     );
-    finalUsers.forEach(u =>
-      console.log(`  ${u.role.padEnd(10)} | ${u.email} (username: ${u.username})`)
-    );
+    console.log('\n=== Final users ===');
+    users.forEach(u => {
+      console.log(`  ${(u.role || '').padEnd(10)} | ${u.username.padEnd(15)} | ${u.email} | ${u.status}`);
+    });
 
-    console.log("\nLogin with any email above + password: password123");
-  } catch (err) {
-    console.error("Failed:", err);
-    process.exit(1);
+    console.log('\n=== Done ===');
+    console.log('Login: any username / password123');
+  } catch (e) {
+    console.error('Error:', e.message);
   } finally {
     await prisma.$disconnect();
   }
 }
-
 main();

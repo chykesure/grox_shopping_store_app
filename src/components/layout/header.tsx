@@ -2,7 +2,8 @@
 'use client'
 
 import * as React from 'react'
-import { Menu, Search, Bell, Sun, Moon } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Menu, Search, Bell, Sun, Moon, LogOut } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -25,6 +26,7 @@ export function Header({ onMenuClick }: HeaderProps) {
   const { user, logout } = useAuth()
   const { activeView } = useAppStore()
   const { theme, setTheme } = useTheme()
+  const router = useRouter()
 
   const viewLabels: Record<string, string> = {
     dashboard: 'Dashboard',
@@ -49,6 +51,21 @@ export function Header({ onMenuClick }: HeaderProps) {
   }
 
   const title = viewLabels[activeView] || 'Dashboard'
+
+  // Exit button — calls logout (which clears cookie + local state), then redirect to login
+  const handleExit = async () => {
+    try {
+      // Call logout API to clear the session cookie
+      await fetch('/api/auth/logout', { method: 'POST' })
+    } catch (e) {
+      // Even if API fails, proceed with local logout
+      console.error('Logout API error:', e)
+    }
+    // Clear local auth state
+    await logout()
+    // Redirect to login page
+    router.push('/login')
+  }
 
   return (
     <header className="h-16 sticky top-0 z-30 flex items-center gap-3 px-4 lg:px-6 glass border-b border-border/40">
@@ -93,6 +110,18 @@ export function Header({ onMenuClick }: HeaderProps) {
           <span className="absolute top-2 right-2 h-1.5 w-1.5 rounded-full bg-primary pulse-dot" />
         </Button>
 
+        {/* EXIT button — visible, calls handleExit */}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleExit}
+          className="h-9 gap-1.5"
+          title="Sign out"
+        >
+          <LogOut className="h-4 w-4" />
+          <span className="hidden sm:inline">Exit</span>
+        </Button>
+
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -117,7 +146,7 @@ export function Header({ onMenuClick }: HeaderProps) {
             <DropdownMenuSeparator />
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
-              onClick={() => logout()}
+              onClick={handleExit}
             >
               Sign out
             </DropdownMenuItem>

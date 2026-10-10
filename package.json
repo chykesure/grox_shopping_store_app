@@ -1,21 +1,24 @@
 {
-  "name": "nextjs_tailwind_shadcn_ts",
+  "name": "grox-pos",
   "version": "0.2.1",
+  "description": "Grox Supermarket POS & ERP System",
+  "author": "Grox Supermarket",
   "private": true,
+  "main": "electron/main.js",
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "next dev -p 3100 2>&1",
     "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
     "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
     "lint": "eslint .",
-    "db:push": "prisma db push --accept-data-loss",
+    "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset",
-    "db:seed": "bun run prisma/seed.ts",
-    "db:migrate-from-atlas": "bun run scripts/migrate-from-atlas.ts",
-    "electron": "electron electron/main.js",
-    "electron:dev": "NODE_ENV=development electron electron/main.js",
-    "electron:build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/ && electron-builder"
+    "seed": "npx tsx prisma/seed.ts",
+    "electron:dev": "electron .",
+    "electron:build": "node scripts/electron-build.js",
+    "electron:pack": "electron-builder --dir",
+    "electron:dist": "electron-builder"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -100,56 +103,73 @@
     "@types/react-dom": "^19",
     "adm-zip": "^0.6.1",
     "bun-types": "^1.3.4",
-    "electron": "^33.0.0",
+    "concurrently": "^9.2.5",
+    "electron": "^33.4.11",
     "electron-builder": "^25.1.8",
     "eslint": "^9",
     "eslint-config-next": "^16.1.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "tw-animate-css": "^1.3.5",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wait-on": "^9.5.1"
   },
-  "main": "electron/main.js",
   "build": {
-    "appId": "com.grox.supermarket",
-    "productName": "Grox Supermarket",
+    "appId": "com.grox.pos",
+    "productName": "Grox POS",
+    "asar": false,
     "directories": {
-      "output": "release"
+      "output": "dist"
     },
     "files": [
       "electron/**/*",
-      ".next/standalone/**/*",
-      ".next/static/**/*",
-      "public/**/*",
-      "prisma/**/*",
-      "db/**/*",
-      ".env",
-      ".env.local",
-      "package.json"
+      {
+        "from": ".next/standalone",
+        "to": "standalone",
+        "filter": [
+          "**/*"
+        ]
+      },
+      "!node_modules",
+      "!.next"
+    ],
+    "extraResources": [
+      {
+        "from": "prisma",
+        "to": "prisma",
+        "filter": [
+          "schema.prisma",
+          "migrations/**/*",
+          "seed-data/**/*"
+        ]
+      },
+      {
+        "from": "public",
+        "to": "public",
+        "filter": [
+          "icon.*",
+          "images/**/*"
+        ]
+      }
     ],
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
-      "icon": "public/logo.svg"
-    },
-    "mac": {
-      "target": [
-        "dmg"
-      ],
-      "icon": "public/logo.svg"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "icon": "public/logo.svg"
+      "icon": "electron/icon.png"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Grox POS",
+      "artifactName": "Grox-POS-Setup-${version}.${ext}"
     }
   }
 }

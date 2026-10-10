@@ -85,6 +85,10 @@ export const PERMISSIONS = {
   INVENTORY_STOCK_OUT: 'inventory:stock_out',
   INVENTORY_ADJUST: 'inventory:adjust',
   INVENTORY_LEDGER_VIEW: 'inventory:ledger_view',
+  // ↓↓↓ NEW: inventory module-level permissions ↓↓↓
+  INVENTORY_STOCK_MOVEMENTS: 'inventory:stock_movements',
+  INVENTORY_CURRENT_STOCK: 'inventory:current_stock',
+  INVENTORY_TRANSACTIONS: 'inventory:transactions',
 
   // Catalogue
   PRODUCTS_VIEW: 'products:view',
@@ -139,6 +143,8 @@ const CASHIER_PERMISSIONS: string[] = [
   PERMISSIONS.POS_RETURNS,
   PERMISSIONS.POS_RECEIPT_PRINT,
   PERMISSIONS.INVENTORY_VIEW,
+  // ↓↓↓ NEW: cashiers can see current stock (they need to know what to sell) ↓↓↓
+  PERMISSIONS.INVENTORY_CURRENT_STOCK,
   PERMISSIONS.PRODUCTS_VIEW,
   PERMISSIONS.CUSTOMERS_VIEW,
   PERMISSIONS.CUSTOMERS_LEDGER_VIEW,
@@ -146,17 +152,25 @@ const CASHIER_PERMISSIONS: string[] = [
 ]
 
 const MANAGER_PERMISSIONS: string[] = [
-  ...CASHIER_PERMISSIONS,
-  PERMISSIONS.INVENTORY_STOCK_IN,
-  PERMISSIONS.INVENTORY_STOCK_OUT,
-  PERMISSIONS.INVENTORY_LEDGER_VIEW,
+  // NOTE: No POS_SCAN/POS_CHECKOUT/POS_RETURNS/POS_RECEIPT_PRINT — cashiers only
+  PERMISSIONS.INVENTORY_VIEW,
+  PERMISSIONS.INVENTORY_CURRENT_STOCK,
+  PERMISSIONS.PRODUCTS_VIEW,
   PERMISSIONS.PRODUCTS_MANAGE,
   PERMISSIONS.CATEGORIES_MANAGE,
+  PERMISSIONS.CUSTOMERS_VIEW,
   PERMISSIONS.CUSTOMERS_MANAGE,
   PERMISSIONS.CUSTOMERS_PAYMENT,
+  PERMISSIONS.CUSTOMERS_LEDGER_VIEW,
   PERMISSIONS.SUPPLIERS_VIEW,
   PERMISSIONS.PURCHASES_VIEW,
   PERMISSIONS.PURCHASES_MANAGE,
+  PERMISSIONS.INVENTORY_STOCK_IN,
+  PERMISSIONS.INVENTORY_STOCK_OUT,
+  PERMISSIONS.INVENTORY_LEDGER_VIEW,
+  PERMISSIONS.INVENTORY_STOCK_MOVEMENTS,
+  PERMISSIONS.INVENTORY_TRANSACTIONS,
+  PERMISSIONS.REPORTS_SALES,
   PERMISSIONS.REPORTS_REVENUE,
   PERMISSIONS.REPORTS_TOP_PRODUCTS,
   PERMISSIONS.REPORTS_INVENTORY,
@@ -272,14 +286,32 @@ export const POS_NAV: NavGroup[] = [
     ],
   },
 
-  // ↓↓↓ NEW GROUP — Inventory Management (real Next.js routes) ↓↓↓
+  // ↓↓↓ UPDATED: Inventory Management — now role-aware (with permissions) ↓↓↓
   {
     id: 'inventory-new',
     label: 'Inventory Mgmt',
     items: [
-      { id: 'stock-movements', label: 'Stock Movement', icon: 'Package',        href: '/stock-movements' },
-      { id: 'stock-current',    label: 'Current Stock',   icon: 'Warehouse',     href: '/stock-current' },
-      { id: 'transactions',     label: 'Transactions',    icon: 'ClipboardList', href: '/transactions' },
+      {
+        id: 'stock-movements',
+        label: 'Stock Movement',
+        icon: 'Package',
+        href: '/stock-movements',
+        permission: PERMISSIONS.INVENTORY_STOCK_MOVEMENTS,   // ← MANAGER + ADMIN
+      },
+      {
+        id: 'stock-current',
+        label: 'Current Stock',
+        icon: 'Warehouse',
+        href: '/stock-current',
+        permission: PERMISSIONS.INVENTORY_CURRENT_STOCK,     // ← CASHIER + MANAGER + ADMIN
+      },
+      {
+        id: 'transactions',
+        label: 'Transactions',
+        icon: 'ClipboardList',
+        href: '/transactions',
+        permission: PERMISSIONS.INVENTORY_TRANSACTIONS,      // ← MANAGER + ADMIN
+      },
     ],
   },
 ]
