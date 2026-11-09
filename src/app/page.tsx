@@ -33,6 +33,8 @@ import { CategoriesView } from '@/views/categories/categories-view'
 import { ProductLedgerView } from '@/views/inventory/product-ledger-view'
 import { useAppStore } from '@/lib/store'
 import { Skeleton } from '@/components/ui/skeleton'
+import { OnlineOrdersView } from '@/views/online-orders/online-orders-view'
+import { LandingView } from '@/views/landing/landing-view'
 
 function AppShell() {
   const { user, loading } = useAuth()
@@ -67,9 +69,10 @@ function AppShell() {
     )
   }
 
-  // Not authenticated — show login
+  // Not authenticated — redirect to storefront
+    // Not authenticated — show landing page
   if (!user) {
-    return <LoginView />
+    return <LandingView />
   }
 
   // Render the active view
@@ -98,6 +101,7 @@ function AppShell() {
       case 'rbac': return <RbacView />
       case 'data-import': return <DataImportView />
       case 'settings': return <SettingsView />
+      case 'online-orders': return <OnlineOrdersView />
       default: return <DashboardView />
     }
   }

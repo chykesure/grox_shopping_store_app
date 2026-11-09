@@ -133,14 +133,14 @@
       "!node_modules",
       "!.next"
     ],
-    "extraResources": [
+        "extraResources": [
       {
         "from": "prisma",
         "to": "prisma",
         "filter": [
           "schema.prisma",
-          "migrations/**/*",
-          "seed-data/**/*"
+          "db/**/*",
+          "migrations/**/*"
         ]
       },
       {

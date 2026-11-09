@@ -12,6 +12,7 @@ interface IncomingPurchaseItem {
   productId: string
   quantity: number
   costPrice: number
+  sellingPrice?: number
 }
 
 function serialize(p: {
@@ -176,6 +177,8 @@ export async function POST(req: NextRequest) {
 
         const qty = toInt(raw.quantity)
         const costPrice = toNumber(raw.costPrice)
+        const sellingPrice = toNumber(raw.sellingPrice ?? product.sellingPrice)
+        const markup = costPrice > 0 ? ((sellingPrice - costPrice) / costPrice) * 100 : 0
         if (qty <= 0) throw new Error(`Invalid quantity for ${product.name}`)
         const subtotal = qty * costPrice
         total += subtotal
@@ -198,7 +201,7 @@ export async function POST(req: NextRequest) {
             quantity: newQty,
             stockBalance: newQty,
             costPrice,
-            sellingPrice: stock?.sellingPrice ?? product.sellingPrice,
+            sellingPrice,
             wholesalePrice: stock?.wholesalePrice ?? product.wholesalePrice,
             supplierId: supplier.id,
           }
@@ -220,7 +223,7 @@ export async function POST(req: NextRequest) {
               quantityOut: 0,
               balanceAfter: newQty,
               costPrice,
-              sellingPrice: stock?.sellingPrice ?? product.sellingPrice,
+              sellingPrice,
               referenceType: 'purchase',
               referenceNumber: reference,
               note: note || undefined,
@@ -229,10 +232,10 @@ export async function POST(req: NextRequest) {
             },
           })
 
-          // Sync product cost price so catalogue stays consistent
+          // Sync product cost + selling price + markup so POS reflects new prices
           await tx.product.update({
             where: { id: product.id },
-            data: { costPrice },
+            data: { costPrice, sellingPrice, markup },
           })
         }
       }

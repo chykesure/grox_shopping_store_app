@@ -94,7 +94,7 @@ function setupEnvironment() {
 
   if (!fs.existsSync(dbPath)) {
     const { prismaDir } = getAppPaths();
-    const bundledDb = path.join(prismaDir, 'seed-data', 'custom.db');
+    const bundledDb = path.join(prismaDir, 'db', 'custom.db');
     if (fs.existsSync(bundledDb)) {
       fs.copyFileSync(bundledDb, dbPath);
       log(`Copied bundled database to ${dbPath}`);

@@ -217,8 +217,10 @@ model Customer {
   phone           String   @unique
   email           String?
   address         String?
+  city            String?              // ← ADD THIS
+  passwordHash    String?              // ← ADD THIS (null = in-store only)
   openingBalance  Float    @default(0)
-  currentBalance  Float    @default(0)   // LIVE balance — authoritative
+  currentBalance  Float    @default(0)
   creditLimit     Float    @default(0)
   loyaltyPoints   Int      @default(0)
   tier            String   @default("Bronze")
@@ -226,6 +228,54 @@ model Customer {
   notes           String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  @@index([phone])
+}
+
+// ============================================================
+// E-COMMERCE — Online Orders
+// ============================================================
+
+model OnlineOrder {
+  id              String   @id @default(cuid())
+  orderNumber     String   @unique
+  customerId      String?
+  customerName    String
+  customerPhone   String
+  customerEmail   String?
+  deliveryAddress String
+  items           String
+  subtotal        Float    @default(0)
+  deliveryFee     Float    @default(1000)
+  total           Float    @default(0)
+  status          String   @default("PENDING")
+  paymentMethod   String   @default("BANK_TRANSFER")
+  paymentRef      String?
+  paymentConfirmedAt DateTime?
+  saleId          String?
+  note            String?
+  paidAt          DateTime?
+  processedAt     DateTime?
+  shippedAt       DateTime?
+  deliveredAt     DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+  @@index([customerPhone])
+  @@index([createdAt])
+}
+
+model OrderTracking {
+  id          String   @id @default(cuid())
+  orderId     String
+  status      String
+  note        String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+
+  @@index([orderId])
 }
 
 model CustomerLedgerEntry {

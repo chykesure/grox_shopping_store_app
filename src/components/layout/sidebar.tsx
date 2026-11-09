@@ -11,6 +11,7 @@ import {
   TrendingUp, Wallet, UserCog, Building2, UserPlus, Settings, Database, ShieldCheck, Shield,
   Store, X, ChevronLeft, type LucideIcon,
 } from 'lucide-react'
+import { ShoppingBag } from 'lucide-react'
 import { useAppStore } from '@/lib/store'
 import { useAuth } from '@/components/auth-provider'
 import { POS_NAV, hasPermission, APP_NAME, APP_TAGLINE } from '@/lib/constants'
@@ -18,7 +19,7 @@ import { POS_NAV, hasPermission, APP_NAME, APP_TAGLINE } from '@/lib/constants'
 const ICONS: Record<string, LucideIcon> = {
   LayoutDashboard, ScanLine, ShoppingCart, Undo2, Package, FolderTree,
   Warehouse, BookText, Users, Truck, ClipboardList, BarChart3,
-  TrendingUp, Wallet, UserCog, Building2, UserPlus, Settings, Database, ShieldCheck, Shield,
+  TrendingUp, Wallet, UserCog, Building2, UserPlus, Settings, Database, ShieldCheck, Shield, ShoppingBag,
 }
 
 interface SidebarProps {

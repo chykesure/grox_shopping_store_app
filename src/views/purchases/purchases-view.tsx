@@ -69,6 +69,9 @@ interface Product {
   name: string
   sku: string
   costPrice: number
+  sellingPrice: number
+  wholesalePrice: number
+  wholesalePackSize: number
   currentStock?: number
 }
 
@@ -357,7 +360,11 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
   const [reference, setReference] = React.useState('')
   const [note, setNote] = React.useState('')
   const [commitStock, setCommitStock] = React.useState(true)
-  const [cart, setCart] = React.useState<Array<{ productId: string; productName: string; sku: string; quantity: number; costPrice: number }>>([])
+  const [cart, setCart] = React.useState<Array<{
+    productId: string; productName: string; sku: string
+    quantity: number; costPrice: number; sellingPrice: number
+    wholesalePrice: number; wholesalePackSize: number
+  }>>([])
   const [search, setSearch] = React.useState('')
   const [searchResults, setSearchResults] = React.useState<Product[]>([])
   const [submitting, setSubmitting] = React.useState(false)
@@ -366,10 +373,10 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
   React.useEffect(() => {
     api.get<any>('/api/suppliers').then(res => {
       setSuppliers(Array.isArray(res) ? res : (res?.items || res?.data || res?.suppliers || []))
-    }).catch(() => {})
+    }).catch(() => { })
     api.get<any>('/api/products', { query: { includeInactive: 'true' } }).then(res => {
       setProducts(Array.isArray(res) ? res : (res?.items || res?.data || []))
-    }).catch(() => {})
+    }).catch(() => { })
     setReference(`PUR-${Date.now().toString(36).toUpperCase()}`)
   }, [])
 
@@ -380,12 +387,18 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
   }, [search, products])
 
   function addProduct(p: Product) {
-    if (cart.some(c => c.productId === p.id)) { toast.info('Already added — adjust quantity below'); return }
-    setCart(c => [...c, { productId: p.id, productName: p.name, sku: p.sku, quantity: 1, costPrice: p.costPrice }])
+    if (cart.some(c => c.productId === p.id)) { toast.info('Already added â€" adjust quantity below'); return }
+    setCart(c => [...c, {
+      productId: p.id, productName: p.name, sku: p.sku,
+      quantity: 1, costPrice: p.costPrice,
+      sellingPrice: p.sellingPrice || 0,
+      wholesalePrice: p.wholesalePrice || 0,
+      wholesalePackSize: p.wholesalePackSize || 1,
+    }])
     setSearch(''); setSearchResults([])
   }
 
-  function updateLine(productId: string, field: 'quantity' | 'costPrice', value: number) {
+  function updateLine(productId: string, field: 'quantity' | 'costPrice' | 'sellingPrice', value: number) {
     setCart(c => c.map(l => l.productId === productId ? { ...l, [field]: value } : l))
   }
 
@@ -408,7 +421,12 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
     try {
       await api.post('/api/purchases', {
         supplierId,
-        items: cart.map(l => ({ productId: l.productId, quantity: l.quantity, costPrice: l.costPrice })),
+        items: cart.map(l => ({
+          productId: l.productId,
+          quantity: l.quantity,
+          costPrice: l.costPrice,
+          sellingPrice: l.sellingPrice,
+        })),
         reference: reference.trim() || undefined,
         note: note.trim() || undefined,
         commitStock,
@@ -492,38 +510,64 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-8 text-center">S/N</TableHead>
                         <TableHead>Product</TableHead>
                         <TableHead className="w-20 text-right">Qty</TableHead>
                         <TableHead className="w-24 text-right">Cost</TableHead>
-                        <TableHead className="w-24 text-right">Subtotal</TableHead>
-                        <TableHead />
+                        <TableHead className="w-24 text-right">Selling</TableHead>
+                        <TableHead className="w-16 text-center">Wholesale</TableHead>
+                        <TableHead className="w-12 text-center">Pack</TableHead>
+                        <TableHead className="w-16 text-right">Markup %</TableHead>
+                        <TableHead className="w-24 text-right">Amount</TableHead>
+                        <TableHead className="w-24 text-right">Projected</TableHead>
+                        <TableHead className="w-10" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {cart.map((l) => (
-                        <TableRow key={l.productId}>
-                          <TableCell>
-                            <div className="text-sm font-medium">{l.productName}</div>
-                            <div className="text-[10px] text-muted-foreground font-mono">{l.sku}</div>
-                          </TableCell>
-                          <TableCell>
-                            <Input type="number" min={1} value={l.quantity}
-                              onChange={(e) => updateLine(l.productId, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))}
-                              className="h-8 w-16 text-right text-sm" />
-                          </TableCell>
-                          <TableCell>
-                            <Input type="number" step="0.01" value={l.costPrice}
-                              onChange={(e) => updateLine(l.productId, 'costPrice', Math.max(0, parseFloat(e.target.value) || 0))}
-                              className="h-8 w-20 text-right text-sm" />
-                          </TableCell>
-                          <TableCell className="text-right text-sm font-medium">{formatNGN(l.quantity * l.costPrice)}</TableCell>
-                          <TableCell>
-                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeLine(l.productId)}>
-                              <X className="h-3.5 w-3.5 text-destructive" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
+                      {cart.map((l, idx) => {
+                        const markup = l.costPrice > 0 ? ((l.sellingPrice - l.costPrice) / l.costPrice) * 100 : 0
+                        const hasWholesale = l.wholesalePackSize > 1 && l.wholesalePrice > 0 && l.wholesalePrice < l.sellingPrice
+                        const amount = l.quantity * l.costPrice
+                        const projected = l.quantity * l.sellingPrice
+                        return (
+                          <TableRow key={l.productId}>
+                            <TableCell className="text-center text-xs text-muted-foreground font-mono">{idx + 1}</TableCell>
+                            <TableCell>
+                              <div className="text-sm font-medium">{l.productName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{l.sku}</div>
+                            </TableCell>
+                            <TableCell>
+                              <Input type="number" min={1} value={l.quantity}
+                                onChange={(e) => updateLine(l.productId, 'quantity', Math.max(1, parseInt(e.target.value, 10) || 1))}
+                                className="h-8 w-16 text-right text-sm" />
+                            </TableCell>
+                            <TableCell>
+                              <Input type="number" step="0.01" value={l.costPrice}
+                                onChange={(e) => updateLine(l.productId, 'costPrice', Math.max(0, parseFloat(e.target.value) || 0))}
+                                className="h-8 w-20 text-right text-sm" />
+                            </TableCell>
+                            <TableCell>
+                              <Input type="number" step="0.01" value={l.sellingPrice}
+                                onChange={(e) => updateLine(l.productId, 'sellingPrice', Math.max(0, parseFloat(e.target.value) || 0))}
+                                className="h-8 w-20 text-right text-sm" />
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Badge variant="outline" className={`text-[10px] ${hasWholesale ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30' : 'bg-muted text-muted-foreground'}`}>
+                                {hasWholesale ? 'YES' : 'NO'}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-center text-xs font-mono">{l.wholesalePackSize > 1 ? l.wholesalePackSize : '—'}</TableCell>
+                            <TableCell className="text-right text-xs font-mono">{markup.toFixed(2)}%</TableCell>
+                            <TableCell className="text-right text-sm font-medium">{formatNGN(amount)}</TableCell>
+                            <TableCell className="text-right text-sm font-medium text-primary">{formatNGN(projected)}</TableCell>
+                            <TableCell>
+                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeLine(l.productId)}>
+                                <X className="h-3.5 w-3.5 text-destructive" />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
                     </TableBody>
                   </Table>
                 </CardContent>

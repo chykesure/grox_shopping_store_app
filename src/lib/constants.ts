@@ -314,4 +314,12 @@ export const POS_NAV: NavGroup[] = [
       },
     ],
   },
+    // ↓↓↓ ADD THIS NEW GROUP at the end of POS_NAV ↓↓↓
+  {
+    id: 'online-store',
+    label: 'Online Store',
+    items: [
+      { id: 'online-orders', label: 'Online Orders', icon: 'ShoppingBag', permission: PERMISSIONS.PURCHASES_VIEW },
+    ],
+  },
 ]
