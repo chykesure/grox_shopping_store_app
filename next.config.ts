@@ -30,6 +30,7 @@ const nextConfig: NextConfig = {
     "xlsx",
     "jose",
     "sharp",
+    "adm-zip",
   ],
   // Security headers via Next.js config (defense in depth with middleware)
   async headers() {
