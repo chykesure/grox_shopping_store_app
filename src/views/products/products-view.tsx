@@ -130,57 +130,51 @@ function AllProductsTab({ onEdit, onAdd, canManage }: {
   const [products, setProducts] = React.useState<Product[]>([])
   const [categories, setCategories] = React.useState<Category[]>([])
   const [loading, setLoading] = React.useState(true)
-  const [searchInput, setSearchInput] = React.useState('')
   const [search, setSearch] = React.useState('')
-  const [categoryId, setCategoryId] = React.useState('all')
+  const [categoryId, setCategoryId] = React.useState<string>('all')
+
+  // Pagination state
+  const PAGE_SIZE = 50
   const [page, setPage] = React.useState(1)
+  const [total, setTotal] = React.useState(0)
+  const [totalPages, setTotalPages] = React.useState(1)
 
-  React.useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput); setPage(1) }, 300)
-    return () => clearTimeout(t)
-  }, [searchInput])
-
-  const fetch = React.useCallback(() => {
+  const fetchProducts = React.useCallback(() => {
     setLoading(true)
-    const query: Record<string, string> = { includeInactive: 'true' }
+    const query: Record<string, string> = {
+      includeInactive: 'true',
+      page: String(page),
+      limit: String(PAGE_SIZE),
+    }
     if (search) query.search = search
+    if (categoryId !== 'all') query.categoryId = categoryId
     Promise.all([
-      api.get<Product[]>('/api/products', { query }),
-      api.get<any>('/api/categories'),
+      api.get<{ items: Product[]; total: number; totalPages: number }>('/api/products', { query }),
+      api.get<Category[]>('/api/categories'),
     ])
-      .then(([p, c]) => {
-        setProducts(p || [])
-        setCategories(Array.isArray(c) ? c : (c.categories || []))
+      .then(([res, c]) => {
+        // Defensive: handle any unexpected response shape
+        console.log('[products] API response:', { res, c, cType: typeof c, isArray: Array.isArray(c) })
+        setProducts(res?.items ?? [])
+        setTotal(res?.total ?? 0)
+        setTotalPages(res?.totalPages ?? 1)
+        setCategories(Array.isArray(c) ? c : [])
       })
       .finally(() => setLoading(false))
       .catch(() => setLoading(false))
-  }, [search])
+  }, [search, categoryId, page])
 
   React.useEffect(() => {
-    const t = setTimeout(fetch, 250)
+    const t = setTimeout(fetchProducts, 250)
     return () => clearTimeout(t)
-  }, [fetch])
+  }, [fetchProducts])
 
-  const filtered = React.useMemo(() => {
-    if (categoryId === 'all') return products
-    return products.filter(p => p.categoryId === categoryId)
-  }, [products, categoryId])
+  // Reset to page 1 when search or category changes
+  React.useEffect(() => {
+    setPage(1)
+  }, [search, categoryId])
 
-  const total = filtered.length
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const pageData = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-
-  function exportCSV() {
-    const headers = ['Name', 'SKU', 'Barcode', 'Cost', 'Selling', 'Stock', 'Status']
-    const rows = filtered.map(p => [p.name, p.sku, p.barcode || '', p.costPrice, p.sellingPrice, p.currentStock, p.isActive ? 'Active' : 'Inactive'])
-    const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `products-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    toast.success(`Exported ${rows.length} products`)
-  }
+  const filtered = products
 
   return (
     <Card>
@@ -188,88 +182,164 @@ function AllProductsTab({ onEdit, onAdd, canManage }: {
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <CardTitle className="text-base flex items-center gap-2">
             <Package className="h-4 w-4" /> Products
-            <Badge variant="secondary" className="text-[10px] font-mono">{total}</Badge>
+            <Badge variant="secondary" className="text-[10px] font-mono">{total} total</Badge>
           </CardTitle>
-          <div className="flex gap-2 items-center flex-wrap">
+          <div className="flex gap-2 items-end flex-wrap">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <Input value={searchInput} onChange={e => setSearchInput(e.target.value)} placeholder="Search name / SKU" className="pl-8 h-9 text-sm w-48" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name / SKU / barcode"
+                className="pl-8 h-9 text-sm w-56"
+              />
             </div>
-            <Select value={categoryId} onValueChange={v => { setCategoryId(v); setPage(1) }}>
-              <SelectTrigger className="h-9 w-40 text-sm"><SelectValue /></SelectTrigger>
+            <Select value={categoryId} onValueChange={setCategoryId}>
+              <SelectTrigger className="h-9 w-44 text-sm"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All categories</SelectItem>
-                {categories.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                {categories.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
-            <Button variant="outline" size="sm" onClick={exportCSV} disabled={filtered.length === 0}>
-              <Download className="h-3.5 w-3.5" /> Export
-            </Button>
-            {canManage && <Button size="sm" onClick={onAdd}><Plus className="h-3.5 w-3.5" /> Add</Button>}
+            {canManage && (
+              <Button size="sm" onClick={onAdd}><Plus className="h-3.5 w-3.5" /> Add</Button>
+            )}
           </div>
         </div>
       </CardHeader>
       <CardContent className="p-0">
         {loading ? (
-          <div className="space-y-2 p-4">{[...Array(8)].map((_, i) => <Skeleton key={i} className="h-12 rounded" />)}</div>
-        ) : pageData.length === 0 ? (
+          <div className="space-y-2 p-4">
+            {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-12 rounded" />)}
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="text-center py-12 text-sm text-muted-foreground">
-            <Package className="h-8 w-8 mx-auto mb-2 opacity-40" /> No products found.
+            <Package className="h-8 w-8 mx-auto mb-2 opacity-40" />
+            No products found.
           </div>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-12">#</TableHead>
-                <TableHead>Name</TableHead>
-                <TableHead className="hidden md:table-cell">SKU</TableHead>
-                <TableHead className="hidden lg:table-cell">Category</TableHead>
-                <TableHead className="text-right">Cost</TableHead>
-                <TableHead className="text-right">Selling</TableHead>
-                <TableHead className="text-right">Stock</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pageData.map((p, i) => {
-                const cat = categories.find(c => c.id === p.categoryId)
-                const stockColor = p.currentStock <= 0 ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
-                  : p.currentStock <= p.minQty ? 'bg-amber-500/15 text-amber-500 border-amber-500/30'
-                  : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
-                return (
-                  <motion.tr key={p.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.01, 0.15) }}>
-                    <TableCell className="text-xs text-muted-foreground font-mono">{(page - 1) * PAGE_SIZE + i + 1}</TableCell>
-                    <TableCell>
-                      <div className="text-sm font-medium">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground">{p.barcode || '—'}</div>
-                      {!p.isActive && <Badge variant="outline" className="text-[10px] mt-0.5">Inactive</Badge>}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell text-xs font-mono">{p.sku}</TableCell>
-                    <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">{cat?.name || '—'}</TableCell>
-                    <TableCell className="text-right text-sm">{formatNGN(p.costPrice)}</TableCell>
-                    <TableCell className="text-right font-semibold text-primary">{formatNGN(p.sellingPrice)}</TableCell>
-                    <TableCell className="text-right">
-                      <Badge variant="outline" className={`text-[10px] font-mono ${stockColor}`}>{p.currentStock}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {canManage && <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onEdit(p.id)}><Edit className="h-3.5 w-3.5" /></Button>}
-                    </TableCell>
-                  </motion.tr>
-                )
-              })}
-            </TableBody>
-          </Table>
-        )}
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-20 text-center">Image</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead className="hidden md:table-cell">SKU</TableHead>
+                  <TableHead className="hidden md:table-cell">Category</TableHead>
+                  <TableHead className="text-right">Cost</TableHead>
+                  <TableHead className="text-right">Selling</TableHead>
+                  <TableHead className="text-right">Stock</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.map((p, i) => {
+                  const cat = categories.find((c) => c.id === p.categoryId)
+                  const colorIdx = (p.id.charCodeAt(0) + p.id.charCodeAt(p.id.length - 1)) % 6
+                  const avatarColors = [
+                    'bg-blue-500/15 text-blue-600 dark:text-blue-400',
+                    'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+                    'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                    'bg-rose-500/15 text-rose-600 dark:text-rose-400',
+                    'bg-violet-500/15 text-violet-600 dark:text-violet-400',
+                    'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400',
+                  ]
+                  const initial = (p.name || '?').trim().charAt(0).toUpperCase()
+                  return (
+                    <motion.tr
+                      key={p.id}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: Math.min(i * 0.01, 0.15) }}
+                    >
+                      <TableCell>
+                        <div className={`h-12 w-12 rounded-lg overflow-hidden flex items-center justify-center border border-border/60 group relative ${p.image ? 'bg-muted/30' : avatarColors[colorIdx]}`}>
+                          {p.image ? (
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-110"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = 'none'
+                                const parent = (e.currentTarget as HTMLImageElement).parentElement
+                                if (parent) {
+                                  parent.classList.remove('bg-muted/30')
+                                  parent.classList.add(...avatarColors[colorIdx].split(' '))
+                                  const span = document.createElement('span')
+                                  span.className = 'text-base font-bold'
+                                  span.textContent = initial
+                                  parent.appendChild(span)
+                                }
+                              }}
+                            />
+                          ) : (
+                            <span className="text-base font-bold">{initial}</span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="text-sm font-medium">{p.name}</div>
+                        <div className="text-[10px] text-muted-foreground">{p.barcode || '—'}</div>
+                        {!p.isActive && <Badge variant="outline" className="text-[10px] mt-0.5">Inactive</Badge>}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell text-xs font-mono">{p.sku}</TableCell>
+                      <TableCell className="hidden md:table-cell text-sm">{cat?.name || '—'}</TableCell>
+                      <TableCell className="text-right text-sm">{formatNGN(p.costPrice)}</TableCell>
+                      <TableCell className="text-right font-semibold text-primary">{formatNGN(p.sellingPrice)}</TableCell>
+                      <TableCell className="text-right">
+                        <Badge variant="outline" className="text-[10px] font-mono">
+                          {p.currentStock}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {canManage && (
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => onEdit(p.id)}>
+                            <Edit className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    </motion.tr>
+                  )
+                })}
+              </TableBody>
+            </Table>
 
-        {total > PAGE_SIZE && (
-          <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
-            <div className="text-xs text-muted-foreground">Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}</div>
-            <div className="flex gap-1">
-              <Button variant="outline" size="icon" className="h-7 w-7" disabled={page === 1} onClick={() => setPage(p => p - 1)}><ChevronLeft className="h-3.5 w-3.5" /></Button>
-              <div className="flex items-center px-2 text-xs">{page} / {totalPages}</div>
-              <Button variant="outline" size="icon" className="h-7 w-7" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight className="h-3.5 w-3.5" /></Button>
+            {/* Pagination footer */}
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-t text-xs text-muted-foreground">
+              <div>
+                Showing <span className="font-medium text-foreground">{(page - 1) * PAGE_SIZE + 1}</span>
+                {' – '}
+                <span className="font-medium text-foreground">{Math.min(page * PAGE_SIZE, total)}</span>
+                {' of '}
+                <span className="font-medium text-foreground">{total}</span> products
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" /> Prev
+                </Button>
+                <span className="font-medium text-foreground px-2">
+                  Page {page} of {totalPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </CardContent>
     </Card>

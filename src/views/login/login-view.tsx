@@ -213,10 +213,17 @@ export function LoginView() {
               </form>
 
               {/* Footer */}
-              <div className="px-8 py-4 bg-brand-soft border-t border-border/40 text-center">
+              <div className="px-8 py-4 bg-brand-soft border-t border-border/40 flex items-center justify-between">
                 <p className="text-xs text-muted-foreground">
-                  © {new Date().getFullYear()} {APP_NAME}. All rights reserved.
+                  © {new Date().getFullYear()} {APP_NAME}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => window.location.href = '/'}
+                  className="text-xs text-primary hover:text-primary/80 transition-colors flex items-center gap-1"
+                >
+                  ← Back to Store
+                </button>
               </div>
             </div>
           </motion.div>

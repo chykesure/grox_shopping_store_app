@@ -129,7 +129,10 @@ export async function GET(req: NextRequest) {
       ]
     }
 
-    const [sales, total] = await Promise.all([
+    // ===== Run page query + count + SQL aggregate IN PARALLEL =====
+    // The aggregate gives us totalSales + transactionCount via fast SQL
+    // (no JSON parsing needed for basic stats).
+    const [sales, total, aggregate] = await Promise.all([
       db.sale.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -137,13 +140,37 @@ export async function GET(req: NextRequest) {
         take: limit,
       }),
       db.sale.count({ where }),
+      db.sale.aggregate({
+        where,
+        _sum: { total: true },
+        _count: { _all: true },
+      }),
     ])
 
-    // ===== Enrich items with product names =====
-    // Collect all productIds from all sales' items
-    const allProductIds = new Set<string>()
-    const parsedSales: any[] = []
+    // ===== Load ALL products (for enrichment + cost computation) =====
+    // This is loaded once and reused for both page enrichment and stats.
+    const products = await db.product.findMany({
+      select: { id: true, name: true, sku: true, costPrice: true, sellingPrice: true },
+    })
+    const productMap = new Map(products.map(p => [p.id, p]))
+    // Fallback: sellingPrice → costPrice (for legacy sales where productId
+    // is a MongoDB ObjectId that doesn't match any Product.id)
+    const costByPrice = new Map<number, number>()
+    for (const p of products) {
+      if (p.sellingPrice > 0 && !costByPrice.has(p.sellingPrice)) {
+        costByPrice.set(p.sellingPrice, p.costPrice)
+      }
+    }
+    // Merge MongoDB fallback for legacy sales
+    const mongoFallback = loadMongoProductFallback()
+    if (mongoFallback) {
+      for (const [k, v] of mongoFallback) {
+        if (!productMap.has(k)) productMap.set(k, v as any)
+      }
+    }
 
+    // ===== Enrich the current page's sales with product names + cost/profit =====
+    const parsedSales: any[] = []
     for (const s of sales) {
       let items: any[] = []
       try {
@@ -160,41 +187,8 @@ export async function GET(req: NextRequest) {
         }
       } catch { items = [] }
 
-      // Collect productIds for batch lookup
-      for (const it of items) {
-        if (it.productId) allProductIds.add(it.productId)
-      }
-
-      parsedSales.push({ sale: s, items })
-    }
-
-    // Load ALL products — includes costPrice and sellingPrice so we can
-    // compute cost/profit even for legacy sales where productId is a
-    // MongoDB ObjectId that doesn't match any Product.id (cuid).
-    const products = await db.product.findMany({
-      select: { id: true, name: true, sku: true, costPrice: true, sellingPrice: true },
-    })
-    const productMap = new Map(products.map(p => [p.id, p]))
-    // Fallback: sellingPrice → costPrice (for legacy sales where we can't match by ID)
-    const costByPrice = new Map<number, number>()
-    for (const p of products) {
-      if (p.sellingPrice > 0 && !costByPrice.has(p.sellingPrice)) {
-        costByPrice.set(p.sellingPrice, p.costPrice)
-      }
-    }
-    // Merge MongoDB fallback for legacy sales whose productIds are MongoDB
-    // ObjectIds (e.g. "69051ef6...") that don't match any SQLite Product.id.
-    const mongoFallback = loadMongoProductFallback()
-    if (mongoFallback) {
-      for (const [k, v] of mongoFallback) {
-        if (!productMap.has(k)) productMap.set(k, v as any)
-      }
-    }
-
-    // Fill in missing productName and sku
-    for (const ps of parsedSales) {
       let saleCost = 0
-      for (const it of ps.items) {
+      for (const it of items) {
         if (!it.productName && it.productId) {
           const p = productMap.get(it.productId)
           if (p) {
@@ -204,20 +198,22 @@ export async function GET(req: NextRequest) {
             it.productName = `Product ${String(it.productId).slice(-6)}`
           }
         }
-        // Compute cost = quantity × costPrice
         const p = productMap.get(it.productId)
         if (p) {
           saleCost += (it.quantity || 0) * ((p as any).costPrice || 0)
         } else if (it.price && costByPrice.has(it.price)) {
-          // Fallback: match by selling price when productId lookup fails
           saleCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
         }
       }
-      ps.cost = saleCost
-      ps.profit = (ps.sale.total || 0) - saleCost
+
+      parsedSales.push({
+        sale: s,
+        items,
+        cost: saleCost,
+        profit: (s.total || 0) - saleCost,
+      })
     }
 
-    // Serialize with enriched items
     const serialized = parsedSales.map(ps => ({
       id: ps.sale.id,
       invoiceNumber: ps.sale.invoiceNumber,
@@ -225,6 +221,8 @@ export async function GET(req: NextRequest) {
       subtotal: ps.sale.subtotal,
       discount: ps.sale.discount,
       total: ps.sale.total,
+      cost: ps.cost,
+      profit: ps.profit,
       paymentMode: ps.sale.paymentMode as PaymentMode,
       customerId: ps.sale.customerId,
       customerName: ps.sale.customerName,
@@ -236,30 +234,53 @@ export async function GET(req: NextRequest) {
       updatedAt: ps.sale.updatedAt.toISOString(),
     }))
 
-    // Compute stats from ALL matching records
-    const allMatching = await db.sale.findMany({
-      where,
-      select: { total: true, status: true, items: true },
-    })
+        // ===== Compute cost/profit stats for the FULL filtered range =====
+    const totalSalesSum = aggregate._sum.total || 0
+    const totalTransactions = aggregate._count._all
 
-    const completedSales = allMatching.filter(s => {
-      const st = (s.status || '').toUpperCase()
-      return st === 'COMPLETED' || st === 'PARTIALLY_RETURNED' || st === 'COMPLETED' || st === 'completed'
-    })
-
-    const totalSalesAmount = completedSales.reduce((a, s) => a + (s.total || 0), 0)
-    const totalTransactions = allMatching.length
-    const avgOrder = totalTransactions > 0 ? totalSalesAmount / totalTransactions : 0
-
+    let totalCost = 0
     let totalItemsSold = 0
-    for (const s of completedSales) {
-      try {
-        const parsed = JSON.parse(s.items)
-        if (Array.isArray(parsed)) {
-          totalItemsSold += parsed.length
-        }
-      } catch { }
+
+    // SAFEGUARD: Skip the expensive items-parsing for very large ranges.
+    // For >5000 matching sales, parsing every items JSON takes too long.
+    // The basic stats (totalSales, transactions, avgOrder) are already
+    // computed from the SQL aggregate above — only cost/profit are skipped.
+    if (total <= 5000) {
+      const allItemsRows = await db.sale.findMany({
+        where,
+        select: { items: true },
+      })
+
+      for (const row of allItemsRows) {
+        try {
+          const parsed = JSON.parse(row.items)
+          if (Array.isArray(parsed)) {
+            for (const item of parsed) {
+              const it = typeof item === 'string'
+                ? (() => { try { return JSON.parse(item) } catch { return null } })()
+                : item
+              if (!it) continue
+              totalItemsSold += 1
+              const p = productMap.get(it.productId)
+              if (p) {
+                totalCost += (it.quantity || 0) * ((p as any).costPrice || 0)
+              } else if (it.price && costByPrice.has(it.price)) {
+                totalCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
+              }
+            }
+          }
+        } catch { }
+      }
+    } else {
+      // For large ranges: approximate items sold from the current page
+      const avgItemsPerPage = serialized.length > 0
+        ? serialized.reduce((a, s) => a + (s.items?.length || 0), 0) / serialized.length
+        : 0
+      totalItemsSold = Math.round(avgItemsPerPage * totalTransactions)
     }
+
+    const totalProfit = totalSalesSum - totalCost
+    const avgOrder = totalTransactions > 0 ? totalSalesSum / totalTransactions : 0
 
     return ok({
       items: serialized,
@@ -267,10 +288,12 @@ export async function GET(req: NextRequest) {
       page,
       limit,
       stats: {
-        totalSales: totalSalesAmount,
+        totalSales: totalSalesSum,
         totalTransactions,
         avgOrder,
         totalItemsSold,
+        totalCost,
+        totalProfit,
       },
     })
   } catch (e) {

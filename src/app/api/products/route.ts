@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
     const categoryId = searchParams.get('categoryId') || undefined
     const includeInactive = searchParams.get('includeInactive') === 'true'
 
-    const where: { AND?: Array<Record<string, unknown>> } = {}
+        const where: { AND?: Array<Record<string, unknown>> } = {}
     const filters: Array<Record<string, unknown>> = []
     if (search) {
       filters.push({
@@ -90,11 +90,44 @@ export async function GET(req: NextRequest) {
     if (categoryId) filters.push({ categoryId })
     if (!includeInactive) filters.push({ isActive: true })
     if (filters.length > 0) where.AND = filters
+    const prismaWhere = where.AND ? (where as Record<string, unknown>) : undefined
 
-    // Fetch products and stocks in parallel — no Prisma relation, so join in JS.
+    // ---- Pagination (optional) ----
+    // When 'page' is provided, return a paginated envelope:
+    //   { items: Product[], total, page, limit, totalPages }
+    // When 'page' is NOT provided, return a flat Product[] (backward compatible
+    // with POS, purchases, inventory, product-ledger views that expect an array).
+    const pageParam = searchParams.get('page')
+    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50', 10) || 50, 1), 200)
+    const usePagination = pageParam !== null
+    const page = Math.max(parseInt(pageParam || '1', 10) || 1, 1)
+
+    if (usePagination) {
+      const [products, total, stocks] = await Promise.all([
+        db.product.findMany({
+          where: prismaWhere,
+          orderBy: { name: 'asc' },
+          skip: (page - 1) * limit,
+          take: limit,
+        }),
+        db.product.count({ where: prismaWhere }),
+        db.stock.findMany(),
+      ])
+      const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
+      const totalPages = Math.max(1, Math.ceil(total / limit))
+      return ok({
+        items: products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
+        total,
+        page,
+        limit,
+        totalPages,
+      })
+    }
+
+    // Flat array (backward compatible — no pagination)
     const [products, stocks] = await Promise.all([
       db.product.findMany({
-        where: where.AND ? (where as Record<string, unknown>) : undefined,
+        where: prismaWhere,
         orderBy: { name: 'asc' },
       }),
       db.stock.findMany(),

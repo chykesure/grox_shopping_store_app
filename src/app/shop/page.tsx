@@ -8,6 +8,7 @@ import {
   Wine, Coffee, Cookie, Milk, ShoppingBag, Tag, ArrowRight,
   Loader2, CheckCircle2, AlertCircle,
 } from 'lucide-react'
+import { User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -68,7 +69,7 @@ export default function ShopPage() {
   React.useEffect(() => {
     const saved = localStorage.getItem(CART_KEY)
     if (saved) {
-      try { setCart(JSON.parse(saved)) } catch {}
+      try { setCart(JSON.parse(saved)) } catch { }
     }
   }, [])
 
@@ -77,13 +78,10 @@ export default function ShopPage() {
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
   }, [cart])
 
-  // Fetch products
+  // Fetch ALL products once on mount — filter client-side
   React.useEffect(() => {
     setLoading(true)
-    const params = new URLSearchParams()
-    if (search) params.set('search', search)
-    if (activeCategory) params.set('categoryId', activeCategory)
-    fetch(`/api/shop/products?${params}`)
+    fetch('/api/shop/products')
       .then(r => r.json())
       .then(data => {
         setProducts(data.products || [])
@@ -91,12 +89,23 @@ export default function ShopPage() {
       })
       .catch(() => toast.error('Failed to load products'))
       .finally(() => setLoading(false))
-  }, [search, activeCategory])
+  }, [])
 
+  // Filter client-side by both search AND category
   const filtered = React.useMemo(() => {
-    if (!activeCategory) return products
-    return products.filter(p => p.categoryId === activeCategory)
-  }, [products, activeCategory])
+    let result = products
+    if (activeCategory) {
+      result = result.filter(p => p.categoryId === activeCategory)
+    }
+    if (search.trim()) {
+      const q = search.toLowerCase()
+      result = result.filter(p =>
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q)
+      )
+    }
+    return result
+  }, [products, activeCategory, search])
 
   function addToCart(p: ShopProduct) {
     if (p.stockStatus === 'OUT_OF_STOCK') {
@@ -134,19 +143,19 @@ export default function ShopPage() {
   const deliveryFee = cart.length > 0 ? 1000 : 0
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background pb-14 md:pb-0">
       {/* Header */}
       <header className="sticky top-0 z-40 border-b border-border/40 glass-strong">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-4">
-          <div className="flex items-center gap-2 shrink-0">
+          <button onClick={() => router.push('/')} className="flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity">
             <div className="h-9 w-9 rounded-lg bg-brand-gradient flex items-center justify-center">
               <Store className="h-4 w-4 text-white" />
             </div>
-            <div className="hidden sm:block">
+            <div className="hidden sm:block text-left">
               <div className="text-sm font-bold">Grox Supermarket</div>
               <div className="text-[10px] text-muted-foreground">Online Store</div>
             </div>
-          </div>
+          </button>
 
           <div className="flex-1 relative max-w-2xl">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -177,20 +186,18 @@ export default function ShopPage() {
         <div className="border-t border-border/20">
           <div className="max-w-7xl mx-auto px-4 py-2 flex gap-2 overflow-x-auto">
             <button
-              onClick={() => setActiveCategory(null)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-                !activeCategory ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
-              }`}
+              onClick={() => { setActiveCategory(null); setSearch('') }}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${!activeCategory ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
+                }`}
             >
               All Products
             </button>
             {categories.map(c => (
               <button
                 key={c.id}
-                onClick={() => setActiveCategory(c.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${
-                  activeCategory === c.id ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
-                }`}
+                onClick={() => { setActiveCategory(c.id); setSearch('') }}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${activeCategory === c.id ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
+                  }`}
               >
                 {c.name}
               </button>
@@ -367,6 +374,26 @@ export default function ShopPage() {
           )}
         </SheetContent>
       </Sheet>
+      {/* Mobile bottom nav */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 glass-strong border-t border-border/40">
+        <div className="flex items-center justify-around h-14 px-2">
+          <button onClick={() => router.push('/')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
+            <Store className="h-5 w-5" /><span className="text-[9px]">Home</span>
+          </button>
+          <button className="flex flex-col items-center gap-0.5 text-primary">
+            <ShoppingBag className="h-5 w-5" /><span className="text-[9px]">Shop</span>
+          </button>
+          <button onClick={() => router.push('/shop/checkout')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
+            <ShoppingCart className="h-5 w-5" /><span className="text-[9px]">Cart</span>
+          </button>
+          <button onClick={() => router.push('/shop/track')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
+            <Package className="h-5 w-5" /><span className="text-[9px]">Track</span>
+          </button>
+          <button onClick={() => router.push('/login')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
+            <User className="h-5 w-5" /><span className="text-[9px]">Account</span>
+          </button>
+        </div>
+      </nav>
     </div>
   )
 }
