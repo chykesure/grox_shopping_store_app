@@ -19,9 +19,11 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// After (PostgreSQL / Supabase)
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")  // Supabase needs this for migrations
 }
 
 // ============================================================
