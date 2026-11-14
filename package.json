@@ -98,7 +98,7 @@
     "zustand": "^5.0.6"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "adm-zip": "^0.6.1",
@@ -133,7 +133,7 @@
       "!node_modules",
       "!.next"
     ],
-        "extraResources": [
+    "extraResources": [
       {
         "from": "prisma",
         "to": "prisma",
