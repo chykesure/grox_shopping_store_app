@@ -6,5 +6,6 @@
   package = "@netlify/plugin-nextjs"
 
 [build.environment]
+  SECRETS_SCAN_OMIT_KEYS = "NODE_ENV"
   NEXTAUTH_URL = "https://groxshoppingstore.com"
   NODE_VERSION = "20"
