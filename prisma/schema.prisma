@@ -23,7 +23,7 @@ generator client {
 // Local SQLite database (custom.db). DATABASE_URL example:
 //   DATABASE_URL="file:./db/custom.db"
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
