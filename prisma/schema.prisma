@@ -20,11 +20,11 @@ generator client {
   binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
-// After (PostgreSQL / Supabase)
+// Local SQLite database (custom.db). DATABASE_URL example:
+//   DATABASE_URL="file:./db/custom.db"
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")  // Supabase needs this for migrations
 }
 
 // ============================================================

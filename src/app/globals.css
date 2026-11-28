@@ -353,7 +353,11 @@
   }
 }
 
-/* Print styles for thermal receipts */
+/* Print styles for thermal receipts.
+   Fixes faded/illegible printouts: the app UI is dark-themed, so without these
+   overrides the receipt used to inherit near-white text + dark/translucent
+   backgrounds on paper. Everything below forces pure BLACK ink on WHITE paper,
+   which is what thermal printers need. */
 @media print {
   body * { visibility: hidden; }
   .receipt-print, .receipt-print * { visibility: visible; }
@@ -361,8 +365,37 @@
     position: absolute;
     left: 0;
     top: 0;
-    width: 72mm;
+    width: 76mm;                 /* 72mm paper + small safety margin */
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    padding: 2mm 3mm !important;
+    font-size: 13px !important;
+    line-height: 1.35 !important;
+    font-weight: 500 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
+  /* Force every line of the receipt to solid black — dimmed gray text is what
+     made old receipts look faded on thermal paper. */
+  .receipt-print * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+    background: transparent !important;
+    text-shadow: none !important;
+  }
+  /* Keep the important lines heavy so they burn dark into the paper */
+  .receipt-print .font-bold,
+  .receipt-print .font-semibold,
+  .receipt-print strong {
+    font-weight: 800 !important;
+  }
+  /* Hide icons in print (they render as dark blobs on some thermal drivers) */
+  .receipt-print svg { display: none !important; }
   @page { margin: 0; }
 }
 

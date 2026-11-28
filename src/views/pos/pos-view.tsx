@@ -112,6 +112,16 @@ export function POSView() {
   const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
   const [productCache, setProductCache] = React.useState<ProductRow[]>([])
   const [discountSettings, setDiscountSettings] = React.useState<{ enabled: boolean; rate: number }>({ enabled: false, rate: 0 })
+  // Scan mode: Retail (default) or Wholesale. Scans NEVER open the retail/
+  // wholesale popup — this toggle (F3) decides what a scan adds. Keeps the
+  // scanner instant during busy queues; product-grid clicks still get the dialog.
+  const [scanWholesale, setScanWholesale] = React.useState(false)
+  // Keyboard-wedge scanner buffer + duplicate-scan guard
+  const scanBufRef = React.useRef<{ text: string; firstAt: number; lastAt: number }>({ text: '', firstAt: 0, lastAt: 0 })
+  const lastScanRef = React.useRef<{ code: string; at: number }>({ code: '', at: 0 })
+  // Refs so global hotkeys/scanner always call the freshest closures
+  const checkoutRef = React.useRef<() => void>(() => { })
+  const addByCodeRef = React.useRef<(code: string, viaScanner?: boolean) => void>(() => { })
 
   // Discount settings come from the admin Settings module. Refresh on mount,
   // on window focus and every 60s so changes made by an admin propagate to
@@ -198,11 +208,20 @@ export function POSView() {
     api.get<Customer[]>('/api/customers').then(setCustomers).catch(() => { })
   }, [])
 
-  // Preload ALL products for instant barcode lookup (no network call per scan)
+  // Preload ALL products for instant barcode lookup (no network call per scan).
+  // Refreshed every 60s and on window focus so newly stocked items become
+  // scannable without reloading the POS.
   React.useEffect(() => {
-    api.get<ProductRow[]>('/api/products').then(res => {
+    const refresh = () => api.get<ProductRow[]>('/api/products').then(res => {
       setProductCache(Array.isArray(res) ? res : [])
     }).catch(() => { })
+    refresh()
+    const interval = setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+    }
   }, [])
 
 
@@ -214,8 +233,43 @@ export function POSView() {
       if (!isInputting && !dialogOpen && barcodeRef.current) {
         barcodeRef.current.focus()
       }
-    }, 1000)
+    }, 300) // 300ms — faster recovery, less waiting between scans
     return () => clearInterval(interval)
+  }, [])
+
+  // Global barcode-wedge capture. A hardware scanner "types" the code very fast
+  // (<80ms between keystrokes) and ends with Enter. We detect that burst on the
+  // window so a scan is captured INSTANTLY even when the scan input lost focus —
+  // the cashier no longer waits for the auto-refocus between customers. Keys
+  // typed into other inputs (search box, dialogs) are never hijacked, and slow
+  // human typing never matches the scanner burst pattern.
+  React.useEffect(() => {
+    function handleScannerKey(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement | null
+      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return
+      if (document.querySelector('[data-slot="dialog-content"]') || document.querySelector('[data-slot="alert-dialog-content"]')) return
+      const buf = scanBufRef.current
+      const now = performance.now()
+      if (e.key === 'Enter') {
+        const isScan = buf.text.length >= 4 && buf.firstAt > 0 && (now - buf.firstAt) <= 1500 && (now - buf.lastAt) <= 250
+        if (isScan) {
+          e.preventDefault()
+          const code = buf.text
+          buf.text = ''; buf.firstAt = 0; buf.lastAt = 0
+          addByCodeRef.current(code, true)
+        }
+        return
+      }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const gap = now - buf.lastAt
+        if (buf.text && gap > 150) buf.text = '' // too slow for a scanner — reset (human typing)
+        if (!buf.text) buf.firstAt = now
+        buf.text += e.key
+        buf.lastAt = now
+      }
+    }
+    window.addEventListener('keydown', handleScannerKey)
+    return () => window.removeEventListener('keydown', handleScannerKey)
   }, [])
 
   React.useEffect(() => {
@@ -226,33 +280,48 @@ export function POSView() {
 
       if (e.key === 'F1') { e.preventDefault(); barcodeRef.current?.focus(); return }
       if (e.key === 'F2') { e.preventDefault(); searchRef.current?.focus(); return }
-      if (e.key === 'F4') { e.preventDefault(); if (cart.length > 0 && canCheckout && !dialogOpen) setShowReceiptPreview(true); return }
+      if (e.key === 'F3') { e.preventDefault(); setScanWholesale(v => !v); return }
+      // F4 = ONE-PRESS checkout: completes the sale and auto-prints.
+      // The receipt preview is still available via the "Preview" button.
+      if (e.key === 'F4') { e.preventDefault(); if (cart.length > 0 && canCheckout && !dialogOpen && !checkingOut) checkoutRef.current(); return }
       if (e.key === 'F9') { e.preventDefault(); if (cart.length > 0 && !dialogOpen) suspendCart(); return }
       if (e.key === 'Escape' && !isTyping && !dialogOpen && cart.length > 0) { e.preventDefault(); setShowClearDialog(true) }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [cart.length, canCheckout])
+  }, [cart.length, canCheckout, checkingOut])
 
-  function handleBarcodeEnter(e: React.FormEvent) {
-    e.preventDefault()
-    const query = barcode.trim()
-    if (!query) return
-    setBarcode('')
+  // Core lookup+add used by BOTH the scan input (Enter) and the global scanner
+  // capture. EXACT barcode/SKU match is tried first so a hardware scan resolves
+  // instantly and unambiguously; fuzzy partial matches only kick in after that
+  // (mainly for manual typing).
+  function addByCode(query: string, viaScanner = false) {
+    const q = query.trim().toLowerCase()
+    if (!q) return
 
-    // Search LOCAL cache — instant, no network call
-    const q = query.toLowerCase()
+    // Duplicate-scan guard — many scanners resend the same code; a repeat
+    // within 900ms is ignored so items are never added twice.
+    const now = Date.now()
+    if (viaScanner && lastScanRef.current.code === q && now - lastScanRef.current.at < 900) return
+    if (viaScanner) lastScanRef.current = { code: q, at: now }
+
+    // 1) Exact match on barcode/SKU — the fast scanner path (local cache, no network)
+    const exact = productCache.find(p => p.barcode?.toLowerCase() === q || p.sku?.toLowerCase() === q)
+    if (exact) {
+      resolveProductAdd(exact, viaScanner)
+      if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)
+      return
+    }
+
+    // 2) Partial matches (manual typing or partial barcode)
     const results = productCache.filter(p =>
-      p.sku?.toLowerCase() === q ||
-      p.barcode?.toLowerCase() === q ||
       p.sku?.toLowerCase().includes(q) ||
-      p.name?.toLowerCase().includes(q) ||
-      p.barcode?.toLowerCase().includes(q)
+      p.barcode?.toLowerCase().includes(q) ||
+      p.name?.toLowerCase().includes(q)
     )
-
     if (results.length === 1) {
-      resolveProductAdd(results[0])
-      setTimeout(() => barcodeRef.current?.focus(), 50)
+      resolveProductAdd(results[0], viaScanner)
+      if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)
       return
     }
     if (results.length > 1) {
@@ -260,12 +329,13 @@ export function POSView() {
       setPickProductOpen(true)
       return
     }
-    // Fallback to API if cache not loaded yet
+
+    // 3) Cache not loaded yet — single API fallback
     if (productCache.length === 0) {
       api.get<ProductRow[]>('/api/products', { query: { search: query } })
         .then(res => {
           const data = Array.isArray(res) ? res : []
-          if (data.length === 1) resolveProductAdd(data[0])
+          if (data.length === 1) resolveProductAdd(data[0], viaScanner)
           else if (data.length > 1) { setPickProducts(data); setPickProductOpen(true) }
           else toast.error(`No product found for "${query}"`)
         }).catch(() => { })
@@ -274,14 +344,33 @@ export function POSView() {
     toast.error(`No product found for "${query}"`)
     setTimeout(() => barcodeRef.current?.focus(), 50)
   }
+  // Keep the global scanner capture pointed at the freshest lookup closure
+  React.useEffect(() => { addByCodeRef.current = addByCode })
 
-  async function resolveProductAdd(p: ProductRow) {
+  function handleBarcodeEnter(e: React.FormEvent) {
+    e.preventDefault()
+    const query = barcode.trim()
+    if (!query) return
+    setBarcode('')
+    addByCode(query, false)
+  }
+
+  async function resolveProductAdd(p: ProductRow, viaScanner = false) {
     if ((p.currentStock ?? 0) <= 0) {
       toast.error(`${p.name} is out of stock`, { description: 'Cannot add to cart' })
       setTimeout(() => barcodeRef.current?.focus(), 50)
       return
     }
     const hasWholesale = p.wholesalePackSize > 1 && effectiveWholesalePrice(p) > 0 && effectiveWholesalePrice(p) < p.sellingPrice
+
+    // Scanner path: ZERO popups — the item is added instantly using the W/S
+    // toggle (F3). This is what keeps the queue moving at the counter.
+    if (viaScanner) {
+      if (scanWholesale && hasWholesale) addToWholesaleCart(p, 1)
+      else addToRetailCart(p)
+      return
+    }
+
     if (hasWholesale) {
       setWholesaleProduct(p)
       setWholesalePackCount(1)
@@ -327,26 +416,42 @@ export function POSView() {
     setWholesaleProduct(null)
   }
 
+  // Checkout button = ONE press: complete the sale, then auto-print on the
+  // receipt view. No preview dialog in between (queue-friendly).
   function handleCheckoutClick() {
     if (cart.length === 0) { toast.error('Cart is empty'); return }
     if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
-    setShowReceiptPreview(true)
+    confirmCheckout(true)
   }
 
-  async function confirmCheckout() {
+  async function confirmCheckout(autoPrint = false) {
     if (!user) { toast.error('Session expired'); return }
+    if (cart.length === 0) { toast.error('Cart is empty'); return }
+    if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
     setCheckingOut(true)
     try {
       const items = cart.map((c) => ({ productId: c.productId, quantity: c.quantity, price: c.price, type: c.type, packCount: c.packCount, sellingPricePerPiece: c.sellingPricePerPiece }))
       const result = await api.post<{ invoiceNumber: string }>('/api/sales', { items, paymentMode: cartPaymentMode, customerId: cartCustomer?.id || undefined, cashierId: user.id, cashierName: user.username, discount: discountAmount })
       toast.success(`Sale completed: ${result.invoiceNumber}`)
       setLastInvoice(result.invoiceNumber)
-      if (typeof window !== 'undefined') sessionStorage.setItem('grox:lastInvoice', result.invoiceNumber)
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('grox:lastInvoice', result.invoiceNumber)
+        if (autoPrint) sessionStorage.setItem('grox:autoPrint', '1')
+      }
       setShowReceiptPreview(false)
       clearCart()
       setActiveView('receipt')
     } catch { } finally { setCheckingOut(false) }
   }
+
+  // Keep the F4 hotkey pointed at the freshest checkout closure
+  React.useEffect(() => {
+    checkoutRef.current = () => {
+      if (cart.length === 0) { toast.error('Cart is empty'); return }
+      if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
+      confirmCheckout(true)
+    }
+  })
 
   const subtotal = cart.reduce((acc, c) => acc + c.subtotal, 0)
   const totalItems = cart.reduce((acc, c) => acc + c.quantity, 0)
@@ -399,7 +504,12 @@ export function POSView() {
                 <form onSubmit={handleBarcodeEnter} className="space-y-2">
                   <Label className="text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <ScanLine className="h-3.5 w-3.5" /> Scan or Search
-                    <kbd className="ml-auto px-1.5 py-0.5 rounded bg-muted font-mono text-[9px]">F1</kbd>
+                    <button type="button" onClick={() => setScanWholesale(v => !v)}
+                      title="Scan mode (F3): Retail adds 1 piece, Wholesale adds 1 pack — scans never open a popup"
+                      className={`ml-auto px-2 py-0.5 rounded text-[10px] font-semibold normal-case tracking-normal border transition-colors ${scanWholesale ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/40' : 'bg-muted text-muted-foreground border-border/40'}`}>
+                      {scanWholesale ? 'W/S: Wholesale' : 'W/S: Retail'}
+                    </button>
+                    <kbd className="px-1.5 py-0.5 rounded bg-muted font-mono text-[9px]">F1</kbd>
                   </Label>
                   <div className="relative">
                     <ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary" />
@@ -410,7 +520,8 @@ export function POSView() {
                   </div>
                   <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-2">
                     <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F2</kbd> search</span>
-                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F4</kbd> checkout</span>
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F3</kbd> retail/wholesale</span>
+                    <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F4</kbd> checkout + print</span>
                     <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">F9</kbd> park</span>
                     <span><kbd className="px-1.5 py-0.5 rounded bg-muted font-mono">Esc</kbd> clear</span>
                   </div>
@@ -477,24 +588,25 @@ export function POSView() {
           {/* RIGHT PANEL — CART */}
           <div className="flex flex-col overflow-hidden">
             <Card className="glass-strong flex flex-col flex-1 overflow-hidden">
-              <CardHeader className="pb-3 border-b border-border/40 shrink-0">
+              <CardHeader className="py-2 px-4 border-b border-border/40 shrink-0">
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
                     <ShoppingCart className="h-4 w-4" /> Cart
                     <Badge variant="secondary" className="font-mono text-[10px]">{totalItems}</Badge>
+                    <span className="text-[10px] font-normal text-muted-foreground">({cart.length} lines)</span>
                   </CardTitle>
                   <div className="flex items-center gap-1">
-                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={suspendCart} className="text-amber-500" title="Park (F9)"><Pause className="h-3.5 w-3.5" /></Button>}
-                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={() => setShowClearDialog(true)} className="text-destructive" title="Clear (Esc)"><Trash2 className="h-3.5 w-3.5" /></Button>}
+                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={suspendCart} className="text-amber-500 h-7" title="Park (F9)"><Pause className="h-3.5 w-3.5" /></Button>}
+                    {cart.length > 0 && <Button variant="ghost" size="sm" onClick={() => setShowClearDialog(true)} className="text-destructive h-7" title="Clear (Esc)"><Trash2 className="h-3.5 w-3.5" /></Button>}
                   </div>
                 </div>
               </CardHeader>
 
-              {/* Customer selector */}
-              <div className="px-4 py-2 border-b border-border/40 shrink-0">
+              {/* Customer selector — compact so the item list gets maximum height */}
+              <div className="px-3 py-1.5 border-b border-border/40 shrink-0">
                 <Select value={cartCustomer?.id || 'walkin'}
                   onValueChange={(v) => { if (v === 'walkin') setCartCustomer(null); else { const c = customers.find(c => c.id === v); if (c) setCartCustomer({ id: c.id, name: c.name }) } }}>
-                  <SelectTrigger className="h-9 text-sm"><User className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
+                  <SelectTrigger className="h-8 text-xs"><User className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" /><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="walkin">Walk-in customer</SelectItem>
                     {customers.map(c => <SelectItem key={c.id} value={c.id}>{c.name} — {c.phone}{c.currentBalance > 0 ? ` (owes ${formatNGN(c.currentBalance)})` : ''}</SelectItem>)}
@@ -513,51 +625,40 @@ export function POSView() {
                 ) : (
                   <AnimatePresence initial={false}>
                     {cart.map((item, index) => (
-                      <motion.div key={`${item.productId}-${item.type}`} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 30 }}
-                        className="rounded-md border border-border/40 bg-background/40 mb-1.5 p-2">
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <div className="flex items-start gap-2 min-w-0">
-                            <div className="shrink-0 h-6 w-6 rounded-full bg-brand-gradient text-white text-[11px] font-bold flex items-center justify-center">{index + 1}</div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium line-clamp-1">{item.productName}</div>
-                              <div className="text-[10px] text-muted-foreground font-mono">{item.sku}</div>
-                            </div>
-                          </div>
-                          <button onClick={() => removeFromCart(item.productId, item.type)} className="text-muted-foreground hover:text-destructive transition-colors shrink-0"><X className="h-4 w-4" /></button>
-                        </div>
-                        <div className="flex items-center justify-between gap-2 pl-8">
-                          <div className="flex items-center gap-1">
-                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)), item.type)}><Minus className="h-2.5 w-2.5" /></Button>
-                            <Input className="h-6 w-12 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n, item.type) }} />
-                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1), item.type)}><Plus className="h-2.5 w-2.5" /></Button>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-[10px] font-mono text-muted-foreground">
-                              {item.type === 'WHOLESALE'
-                                ? `${item.quantity}pcs × ${formatNGN(item.price)}`
-                                : `${formatNGN(item.price)} ea`}
-                            </div>
-                            <div className="text-xs font-semibold">{formatNGN(item.subtotal)}</div>
+                      <motion.div key={`${item.productId}-${item.type}`} layout initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: 24 }}
+                        className="flex items-center gap-1.5 rounded-md border border-border/40 bg-background/40 mb-1 px-1.5 py-1">
+                        <div className="shrink-0 h-5 w-5 rounded-full bg-brand-gradient text-white text-[10px] font-bold flex items-center justify-center">{index + 1}</div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-medium truncate leading-tight">{item.productName}</div>
+                          <div className="text-[9px] text-muted-foreground font-mono leading-tight truncate">
+                            {item.sku}{item.type === 'WHOLESALE' ? ` · ${item.packCount}pk × ${formatNGN(item.price)}` : ` · ${formatNGN(item.price)}`}
                           </div>
                         </div>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <Button variant="outline" size="icon" className="h-5 w-5" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)), item.type)}><Minus className="h-2.5 w-2.5" /></Button>
+                          <Input className="h-5 w-9 text-center text-[11px] px-0.5" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n, item.type) }} />
+                          <Button variant="outline" size="icon" className="h-5 w-5" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1), item.type)}><Plus className="h-2.5 w-2.5" /></Button>
+                        </div>
+                        <div className="text-xs font-semibold text-right w-20 shrink-0 truncate">{formatNGN(item.subtotal)}</div>
+                        <button onClick={() => removeFromCart(item.productId, item.type)} className="text-muted-foreground hover:text-destructive transition-colors shrink-0" title="Remove"><X className="h-3.5 w-3.5" /></button>
                       </motion.div>
                     ))}
                   </AnimatePresence>
                 )}
               </div>
 
-              {/* Totals + payment + checkout */}
-              <div className="border-t border-border/40 px-4 py-3 space-y-2 shrink-0">
-                <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Subtotal</span><span className="font-medium">{formatNGN(subtotal)}</span></div>
+              {/* Totals + payment + checkout — compact so ≥6 cart lines stay visible */}
+              <div className="border-t border-border/40 px-3 py-2 space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Subtotal</span><span className="font-medium">{formatNGN(subtotal)}</span></div>
                 {discountAmount > 0 && (
-                  <div className="flex items-center justify-between text-sm text-emerald-600">
+                  <div className="flex items-center justify-between text-xs text-emerald-600">
                     <span>Discount ({discountSettings.rate}%)</span>
                     <span>−{formatNGN(discountAmount)}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between text-base font-bold"><span>Total</span><span className="text-primary">{formatNGN(total)}</span></div>
+                <div className="flex items-center justify-between text-sm font-bold"><span>Total</span><span className="text-primary">{formatNGN(total)}</span></div>
                 <div>
-                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1 block">Payment</Label>
+                  <Label className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5 block">Payment</Label>
                   <div className="grid grid-cols-3 gap-1">
                     {PAYMENT_MODES.map(m => {
                       const Icon = m.icon; const active = cartPaymentMode === m.value; return (
@@ -570,9 +671,12 @@ export function POSView() {
                   </div>
                 </div>
                 {canCheckout && (
-                  <Button onClick={handleCheckoutClick} disabled={cart.length === 0 || checkingOut} className="w-full h-11">
-                    {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(total)}</>}
-                  </Button>
+                  <div className="flex gap-1.5">
+                    <Button variant="outline" onClick={() => setShowReceiptPreview(true)} disabled={cart.length === 0 || checkingOut} className="h-10 px-3 shrink-0" title="Receipt preview"><ReceiptIcon className="h-4 w-4" /></Button>
+                    <Button onClick={handleCheckoutClick} disabled={cart.length === 0 || checkingOut} className="w-full h-10 flex-1">
+                      {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(total)}</>}
+                    </Button>
+                  </div>
                 )}
                 {lastInvoice && <Button variant="outline" onClick={() => setActiveView('receipt')} className="w-full h-9 text-xs"><ReceiptIcon className="h-3.5 w-3.5" /> Last: {lastInvoice}</Button>}
                 {cartPaymentMode === 'CREDIT' && !cartCustomer && <div className="text-[11px] text-destructive flex items-center gap-1"><AlertCircle className="h-3 w-3" /> Select customer for credit</div>}
@@ -707,7 +811,7 @@ export function POSView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowReceiptPreview(false)} disabled={checkingOut}>Cancel</Button>
-            <Button onClick={confirmCheckout} disabled={checkingOut} className="flex-1">
+            <Button onClick={() => confirmCheckout(true)} disabled={checkingOut} className="flex-1">
               {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Printer className="h-4 w-4" /> Confirm & Print</>}
             </Button>
           </DialogFooter>

@@ -85,6 +85,16 @@ export function ReceiptView() {
       .catch(() => {})
   }, [])
 
+  // Auto-print support: the POS one-press checkout (F4 / Checkout button) sets
+  // this flag before switching here, so the printer dialog opens by itself.
+  React.useEffect(() => {
+    if (sale && typeof window !== 'undefined' && sessionStorage.getItem('grox:autoPrint') === '1') {
+      sessionStorage.removeItem('grox:autoPrint')
+      const t = setTimeout(() => window.print(), 350)
+      return () => clearTimeout(t)
+    }
+  }, [sale])
+
   async function loadSale(inv: string) {
     const num = inv.trim().toUpperCase()
     if (!num) {
@@ -162,28 +172,28 @@ export function ReceiptView() {
         >
           <div className="receipt-print bg-card border-2 border-dashed border-border rounded-md p-5 font-mono text-[13px] text-foreground shadow-lg">
             {/* Header */}
-            <div className="text-center space-y-1 pb-3 border-b border-dashed border-border">
+            <div className="text-center space-y-1 pb-3 border-b-2 border-dashed border-foreground/70">
               <div className="flex items-center justify-center gap-1.5">
                 <Store className="h-4 w-4" />
-                <div className="font-bold text-sm uppercase">{company?.name || DEFAULT_STORE.name}</div>
+                <div className="font-bold text-base uppercase">{company?.name || DEFAULT_STORE.name}</div>
               </div>
-              {company?.address && <div className="text-[11px]">{company.address}</div>}
+              {company?.address && <div className="text-[12px]">{company.address}</div>}
               {company?.phone && (
-                <div className="text-[11px] flex items-center justify-center gap-1">
+                <div className="text-[12px] flex items-center justify-center gap-1">
                   <Phone className="h-2.5 w-2.5" /> {company.phone}
                 </div>
               )}
               {company?.email && (
-                <div className="text-[11px] flex items-center justify-center gap-1">
+                <div className="text-[12px] flex items-center justify-center gap-1">
                   <Mail className="h-2.5 w-2.5" /> {company.email}
                 </div>
               )}
             </div>
 
             {/* Meta */}
-            <div className="py-3 space-y-0.5 text-[11px] border-b border-dashed border-border">
+            <div className="py-3 space-y-1 text-[12px] border-b-2 border-dashed border-foreground/70">
               <div className="flex justify-between">
-                <span>Invoice</span>
+                <span className="font-semibold">Invoice</span>
                 <span className="font-bold">{sale.invoiceNumber}</span>
               </div>
               <div className="flex justify-between">
@@ -205,11 +215,11 @@ export function ReceiptView() {
             </div>
 
             {/* Items */}
-            <div className="py-2 space-y-1.5">
+            <div className="py-2 space-y-2">
               {sale.items.map((it, i) => (
                 <div key={i} className="space-y-0.5">
-                  <div className="text-[12px] font-medium">{it.productName}</div>
-                  <div className="flex justify-between text-[11px]">
+                  <div className="text-[13px] font-semibold">{it.productName}</div>
+                  <div className="flex justify-between text-[12px]">
                     <span>
                       {it.type === 'WHOLESALE' && it.packCount
                         ? `${it.packCount} pack × ${formatNGN(it.price)}`
@@ -222,7 +232,7 @@ export function ReceiptView() {
             </div>
 
             {/* Totals */}
-            <div className="border-t border-dashed border-border pt-2 space-y-0.5 text-[11px]">
+            <div className="border-t-2 border-dashed border-foreground/70 pt-2 space-y-1 text-[12px]">
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span>{formatNGN(sale.subtotal)}</span>
@@ -233,18 +243,18 @@ export function ReceiptView() {
                   <span>-{formatNGN(sale.discount)}</span>
                 </div>
               )}
-              <div className="flex justify-between font-bold text-[13px] pt-1">
+              <div className="flex justify-between font-bold text-[16px] pt-1">
                 <span>TOTAL</span>
                 <span>{formatNGN(sale.total)}</span>
               </div>
             </div>
 
             {/* Footer */}
-            <div className="pt-3 mt-2 border-t border-dashed border-border text-center text-[11px] space-y-0.5">
-              <div className="font-medium">
+            <div className="pt-3 mt-2 border-t-2 border-dashed border-foreground/70 text-center text-[12px] space-y-1">
+              <div className="font-semibold">
                 {company?.receiptFooter || DEFAULT_STORE.receiptFooter}
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-[11px]">
                 Software: {DEFAULT_STORE.name}
               </div>
             </div>
