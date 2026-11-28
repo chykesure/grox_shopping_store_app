@@ -19,6 +19,8 @@ function serialize(c: {
   currencySymbol: string
   taxRate: number
   receiptFooter: string | null
+  discountEnabled: boolean
+  discountRate: number
   createdAt: Date
   updatedAt: Date
 }) {
@@ -33,6 +35,8 @@ function serialize(c: {
     currencySymbol: c.currencySymbol,
     taxRate: c.taxRate,
     receiptFooter: c.receiptFooter,
+    discountEnabled: c.discountEnabled,
+    discountRate: c.discountRate,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   }
@@ -43,12 +47,13 @@ export async function GET() {
     await requirePermission(PERMISSIONS.COMPANY_SETTINGS)
     const company = await db.company.findUnique({ where: { id: SINGLETON_ID } })
     if (!company) {
-      // Return defaults (don't persist) so the frontend has something to display
       return ok({
         id: SINGLETON_ID,
         ...DEFAULT_STORE,
         logo: null,
         taxRate: 0,
+        discountEnabled: false,
+        discountRate: 0,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       })
@@ -74,6 +79,8 @@ export async function PUT(req: NextRequest) {
     if (typeof body.currencySymbol === 'string' && body.currencySymbol.trim()) data.currencySymbol = body.currencySymbol.trim()
     if (body.taxRate !== undefined) data.taxRate = Math.max(0, Math.min(1, toNumber(body.taxRate)))
     if (body.receiptFooter !== undefined) data.receiptFooter = (body.receiptFooter as string | null)?.trim() || null
+    if (body.discountEnabled !== undefined) data.discountEnabled = Boolean(body.discountEnabled)
+    if (body.discountRate !== undefined) data.discountRate = Math.max(0, Math.min(100, toNumber(body.discountRate)))
 
     if (Object.keys(data).length === 0) return fail('No fields to update', 400)
 
@@ -91,6 +98,8 @@ export async function PUT(req: NextRequest) {
         currencySymbol: (data.currencySymbol as string) || DEFAULT_STORE.currencySymbol,
         taxRate: typeof data.taxRate === 'number' ? data.taxRate : 0,
         receiptFooter: (data.receiptFooter as string | null) ?? null,
+        discountEnabled: typeof data.discountEnabled === 'boolean' ? data.discountEnabled : false,
+        discountRate: typeof data.discountRate === 'number' ? data.discountRate : 0,
       },
     })
 

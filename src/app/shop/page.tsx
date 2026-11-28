@@ -1,76 +1,130 @@
+// Grox Shopping Store — Online Storefront (DEFINITIVE VERSION)
+// Uses fetch() directly to avoid api.get wrapper confusion
+// Reads exact field names from your /api/shop/products endpoint
 'use client'
 
 import * as React from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { toast } from 'sonner'
+import Link from 'next/link'
+import { motion } from 'framer-motion'
 import {
-  Search, ShoppingCart, X, Plus, Minus, Store, Package,
-  Wine, Coffee, Cookie, Milk, ShoppingBag, Tag, ArrowRight,
-  Loader2, CheckCircle2, AlertCircle,
+  Store, Search, ShoppingBag, Package, ArrowRight, ArrowLeft,
+  ChevronRight,
 } from 'lucide-react'
-import { User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Sheet, SheetContent, SheetHeader, SheetTitle,
-} from '@/components/ui/sheet'
+import { Card, CardContent } from '@/components/ui/card'
 import { formatNGN } from '@/lib/constants'
-import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 
+// Match EVERY field your API might return — union of all known formats
 interface ShopProduct {
   id: string
   name: string
-  sku: string
-  price: number
-  wholesalePrice: number
-  wholesalePackSize: number
-  image: string | null
-  description: string | null
-  categoryId: string | null
-  categoryName: string | null
-  currentStock: number
-  stockStatus: string
-  hasWholesale: boolean
+  sku?: string
+  barcode?: string | null
+  categoryId?: string | null
+  categoryName?: string | null
+  // Price — your API uses "price", some versions use "sellingPrice"
+  price?: number
+  sellingPrice?: number
+  wholesalePrice?: number
+  wholesalePackSize?: number
+  image?: string | null
+  description?: string | null
+  // Stock — your API uses "currentStock" + "stockStatus"
+  currentStock?: number
+  stockQuantity?: number
+  stockStatus?: string
+  inStock?: boolean
+  hasWholesale?: boolean
+}
+
+interface Category {
+  id: string
+  name: string
 }
 
 interface CartItem {
   productId: string
-  productName: string
-  sku: string
+  name: string
   price: number
   quantity: number
+  image: string | null
 }
 
-function getProductIcon(name: string) {
-  const n = name.toLowerCase()
-  if (n.includes('malt') || n.includes('beer') || n.includes('wine') || n.includes('bitter') || n.includes('drink') || n.includes('spirit')) return Wine
-  if (n.includes('milo') || n.includes('coffee') || n.includes('tea') || n.includes('cocoa')) return Coffee
-  if (n.includes('milk') || n.includes('cream') || n.includes('yogurt')) return Milk
-  if (n.includes('biscuit') || n.includes('cookie') || n.includes('snack') || n.includes('chocolate') || n.includes('candy')) return Cookie
-  if (n.includes('soap') || n.includes('detergent') || n.includes('bleach')) return ShoppingBag
-  return Tag
+const CART_KEY = 'grox-cart'
+
+// Helper: extract product array from ANY response shape
+function extractProducts(data: unknown): ShopProduct[] {
+  if (Array.isArray(data)) return data
+  if (!data || typeof data !== 'object') return []
+  const obj = data as Record<string, unknown>
+
+  // { products: [...] }
+  if (Array.isArray(obj.products)) return obj.products as ShopProduct[]
+  // { items: [...] }
+  if (Array.isArray(obj.items)) return obj.items as ShopProduct[]
+  // { data: { products: [...] } }
+  if (obj.data && typeof obj.data === 'object') {
+    const inner = obj.data as Record<string, unknown>
+    if (Array.isArray(inner.products)) return inner.products as ShopProduct[]
+    if (Array.isArray(inner.items)) return inner.items as ShopProduct[]
+    if (Array.isArray(inner)) return inner as ShopProduct[]
+  }
+  return []
 }
 
-const CART_KEY = 'grox_shop_cart'
+// Helper: extract categories from ANY response shape
+function extractCategories(data: unknown): Category[] {
+  if (Array.isArray(data)) return data as Category[]
+  if (!data || typeof data !== 'object') return []
+  const obj = data as Record<string, unknown>
+
+  if (Array.isArray(obj.categories)) return obj.categories as Category[]
+  if (Array.isArray(obj.data)) return obj.data as Category[]
+  if (obj.data && typeof obj.data === 'object') {
+    const inner = obj.data as Record<string, unknown>
+    if (Array.isArray(inner.categories)) return inner.categories as Category[]
+    if (Array.isArray(inner)) return inner as Category[]
+  }
+  return []
+}
+
+// Helper: get price regardless of field name
+function getPrice(p: ShopProduct): number {
+  return p.price ?? p.sellingPrice ?? 0
+}
+
+// Helper: get stock regardless of field name
+function getStockQty(p: ShopProduct): number {
+  return p.currentStock ?? p.stockQuantity ?? 0
+}
+
+// Helper: check if in stock regardless of field name
+function checkInStock(p: ShopProduct): boolean {
+  if (typeof p.inStock === 'boolean') return p.inStock
+  if (p.stockStatus) return p.stockStatus === 'IN_STOCK' || p.stockStatus === 'in_stock'
+  return getStockQty(p) > 0
+}
 
 export default function ShopPage() {
-  const router = useRouter()
-  const [products, setProducts] = React.useState<ShopProduct[]>([])
-  const [categories, setCategories] = React.useState<{ id: string; name: string }[]>([])
-  const [loading, setLoading] = React.useState(true)
-  const [search, setSearch] = React.useState('')
+  const [categories, setCategories] = React.useState<Category[]>([])
   const [activeCategory, setActiveCategory] = React.useState<string | null>(null)
+  const [search, setSearch] = React.useState('')
+  const [searchInput, setSearchInput] = React.useState('')
+  const [products, setProducts] = React.useState<ShopProduct[]>([])
+  const [loading, setLoading] = React.useState(true)
   const [cart, setCart] = React.useState<CartItem[]>([])
   const [cartOpen, setCartOpen] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
 
   // Load cart from localStorage
   React.useEffect(() => {
-    const saved = localStorage.getItem(CART_KEY)
-    if (saved) {
-      try { setCart(JSON.parse(saved)) } catch { }
-    }
+    try {
+      const saved = localStorage.getItem(CART_KEY)
+      if (saved) setCart(JSON.parse(saved))
+    } catch { }
   }, [])
 
   // Save cart to localStorage
@@ -78,322 +132,348 @@ export default function ShopPage() {
     localStorage.setItem(CART_KEY, JSON.stringify(cart))
   }, [cart])
 
-  // Fetch ALL products once on mount — filter client-side
+  // Fetch categories using fetch() directly
   React.useEffect(() => {
-    setLoading(true)
-    fetch('/api/shop/products')
-      .then(r => r.json())
-      .then(data => {
-        setProducts(data.products || [])
-        if (data.categories) setCategories(data.categories)
+    fetch('/api/shop/categories')
+      .then((r) => r.json())
+      .then((data) => {
+        const cats = extractCategories(data)
+        if (cats.length > 0) {
+          setCategories(cats)
+        } else {
+          // Fallback: extract from products
+          return fetch('/api/shop/products?limit=200')
+            .then((r) => r.json())
+            .then((pdata) => {
+              const prods = extractProducts(pdata)
+              const catMap = new Map<string, string>()
+              for (const p of prods) {
+                if (p.categoryId && p.categoryName) {
+                  catMap.set(p.categoryId, p.categoryName)
+                }
+              }
+              setCategories(
+                Array.from(catMap.entries()).map(([id, name]) => ({ id, name }))
+              )
+            })
+        }
       })
-      .catch(() => toast.error('Failed to load products'))
-      .finally(() => setLoading(false))
+      .catch(() => { })
   }, [])
 
-  // Filter client-side by both search AND category
-  const filtered = React.useMemo(() => {
-    let result = products
-    if (activeCategory) {
-      result = result.filter(p => p.categoryId === activeCategory)
-    }
-    if (search.trim()) {
-      const q = search.toLowerCase()
-      result = result.filter(p =>
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q)
-      )
-    }
-    return result
-  }, [products, activeCategory, search])
+  // Debounce search
+  React.useEffect(() => {
+    const t = setTimeout(() => setSearch(searchInput), 400)
+    return () => clearTimeout(t)
+  }, [searchInput])
+
+  // Fetch products using fetch() directly — no api.get wrapper confusion
+  React.useEffect(() => {
+    setLoading(true)
+    setError(null)
+
+    const params = new URLSearchParams()
+    if (activeCategory) params.set('categoryId', activeCategory)
+    if (search) params.set('search', search)
+    params.set('limit', '100')
+    const url = `/api/shop/products${params.toString() ? '?' + params.toString() : ''}`
+
+    fetch(url)
+      .then((r) => {
+        if (!r.ok) throw new Error(`API returned ${r.status}`)
+        return r.json()
+      })
+      .then((data) => {
+        setProducts(extractProducts(data))
+      })
+      .catch((e) => {
+        setError(e.message)
+        setProducts([])
+      })
+      .finally(() => setLoading(false))
+  }, [activeCategory, search])
+
+  const cartCount = cart.reduce((a, c) => a + c.quantity, 0)
+  const cartTotal = cart.reduce((a, c) => a + c.price * c.quantity, 0)
 
   function addToCart(p: ShopProduct) {
-    if (p.stockStatus === 'OUT_OF_STOCK') {
-      toast.error(`${p.name} is out of stock`)
-      return
-    }
-    setCart(prev => {
-      const existing = prev.find(c => c.productId === p.id)
+    const price = getPrice(p)
+    setCart((prev) => {
+      const existing = prev.find((c) => c.productId === p.id)
       if (existing) {
-        if (existing.quantity >= p.currentStock) {
-          toast.error(`Only ${p.currentStock} available`)
-          return prev
-        }
-        return prev.map(c => c.productId === p.id ? { ...c, quantity: c.quantity + 1 } : c)
+        return prev.map((c) =>
+          c.productId === p.id ? { ...c, quantity: c.quantity + 1 } : c
+        )
       }
-      return [...prev, { productId: p.id, productName: p.name, sku: p.sku, price: p.price, quantity: 1 }]
+      return [...prev, {
+        productId: p.id,
+        name: p.name,
+        price,
+        quantity: 1,
+        image: p.image ?? null,
+      }]
     })
-    toast.success(`${p.name} added to cart`)
+    toast.success(`${p.name} added to cart`, {
+      description: `₦${price.toLocaleString()} · Quantity: 1`,
+      duration: 2000,
+    })
   }
 
   function updateQty(productId: string, delta: number) {
-    setCart(prev => prev.map(c => {
-      if (c.productId !== productId) return c
-      const newQty = Math.max(1, c.quantity + delta)
-      return { ...c, quantity: newQty }
-    }))
+    setCart((prev) =>
+      prev
+        .map((c) => c.productId === productId ? { ...c, quantity: c.quantity + delta } : c)
+        .filter((c) => c.quantity > 0)
+    )
   }
 
   function removeFromCart(productId: string) {
-    setCart(prev => prev.filter(c => c.productId !== productId))
+    setCart((prev) => prev.filter((c) => c.productId !== productId))
   }
 
-  const cartCount = cart.reduce((sum, c) => sum + c.quantity, 0)
-  const cartTotal = cart.reduce((sum, c) => sum + c.price * c.quantity, 0)
-  const deliveryFee = cart.length > 0 ? 1000 : 0
-
   return (
-    <div className="min-h-screen bg-background pb-14 md:pb-0">
-      {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-border/40 glass-strong">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-4">
-          <button onClick={() => router.push('/')} className="flex items-center gap-2 shrink-0 hover:opacity-80 transition-opacity">
-            <div className="h-9 w-9 rounded-lg bg-brand-gradient flex items-center justify-center">
-              <Store className="h-4 w-4 text-white" />
-            </div>
-            <div className="hidden sm:block text-left">
-              <div className="text-sm font-bold">Grox Supermarket</div>
-              <div className="text-[10px] text-muted-foreground">Online Store</div>
-            </div>
-          </button>
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+        <div className="container mx-auto px-4">
+          <div className="flex items-center gap-4 h-16">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="h-9 w-9 rounded-lg bg-brand-gradient flex items-center justify-center">
+                <Store className="h-5 w-5 text-white" />
+              </div>
+              <div className="hidden sm:block">
+                <div className="text-sm font-bold leading-tight">Grox Supermarket</div>
+                <div className="text-[10px] text-muted-foreground leading-tight">Online Store</div>
+              </div>
+            </Link>
 
-          <div className="flex-1 relative max-w-2xl">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products..."
-              className="pl-9 h-10"
-            />
+            <div className="flex-1 max-w-2xl relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search products..."
+                className="pl-10 h-10"
+              />
+            </div>
+
+            <Link href="/shop/track" className="hidden sm:block">
+              <Button variant="ghost" size="sm">Track Order</Button>
+            </Link>
+
+            <Button
+              onClick={() => setCartOpen(true)}
+              className="bg-brand-gradient text-white border-0 relative"
+              size="sm"
+            >
+              <ShoppingBag className="h-4 w-4 mr-1.5" />
+              Cart
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {cartCount}
+                </span>
+              )}
+            </Button>
           </div>
 
-          <Button variant="outline" size="sm" onClick={() => router.push('/shop/track')} className="hidden sm:flex">
-            Track Order
-          </Button>
-
-          <Button variant="default" size="sm" onClick={() => setCartOpen(true)} className="relative">
-            <ShoppingCart className="h-4 w-4" />
-            <span className="hidden sm:inline ml-1">Cart</span>
-            {cartCount > 0 && (
-              <span className="absolute -top-2 -right-2 h-5 w-5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-                {cartCount}
-              </span>
-            )}
-          </Button>
-        </div>
-
-        {/* Category chips */}
-        <div className="border-t border-border/20">
-          <div className="max-w-7xl mx-auto px-4 py-2 flex gap-2 overflow-x-auto">
+          <div className="flex items-center gap-1 overflow-x-auto py-2 -mx-1 px-1 scrollbar-hide">
             <button
-              onClick={() => { setActiveCategory(null); setSearch('') }}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${!activeCategory ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
+              onClick={() => setActiveCategory(null)}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${!activeCategory ? 'bg-brand-gradient text-white' : 'bg-muted/60 text-muted-foreground hover:bg-muted'
                 }`}
             >
               All Products
             </button>
-            {categories.map(c => (
+            {categories.map((cat) => (
               <button
-                key={c.id}
-                onClick={() => { setActiveCategory(c.id); setSearch('') }}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all ${activeCategory === c.id ? 'bg-primary text-primary-foreground' : 'bg-muted/40 text-muted-foreground hover:bg-muted'
+                key={cat.id}
+                onClick={() => setActiveCategory(cat.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${activeCategory === cat.id ? 'bg-brand-gradient text-white' : 'bg-muted/60 text-muted-foreground hover:bg-muted'
                   }`}
               >
-                {c.name}
+                {cat.name}
               </button>
             ))}
           </div>
         </div>
       </header>
 
-      {/* Product grid */}
-      <main className="max-w-7xl mx-auto px-4 py-6">
+      <main className="container mx-auto px-4 py-6">
+        <div className="flex items-center justify-between mb-4">
+          <p className="text-sm text-muted-foreground">
+            {loading ? 'Loading...' : `${products.length} product${products.length !== 1 ? 's' : ''} found`}
+            {activeCategory && (
+              <span className="ml-1">
+                in {categories.find((c) => c.id === activeCategory)?.name || 'category'}
+              </span>
+            )}
+          </p>
+          {error && (
+            <p className="text-xs text-rose-500">Error: {error}</p>
+          )}
+        </div>
+
         {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-            {[...Array(10)].map((_, i) => <Skeleton key={i} className="h-64 rounded-lg" />)}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {[...Array(12)].map((_, i) => (
+              <div key={i} className="aspect-square rounded-lg bg-muted/40 animate-pulse" />
+            ))}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : products.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <Package className="h-12 w-12 text-muted-foreground mb-3" />
-            <p className="text-muted-foreground">No products found. Try a different search.</p>
+            <Package className="h-12 w-12 text-muted-foreground/40 mb-3" />
+            <p className="text-sm text-muted-foreground">No products found.</p>
+            <p className="text-xs text-muted-foreground/70 mt-1">
+              Try a different search or category.
+            </p>
+            {(activeCategory || search) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => {
+                  setActiveCategory(null)
+                  setSearchInput('')
+                  setSearch('')
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
           </div>
         ) : (
-          <>
-            <div className="text-sm text-muted-foreground mb-4">
-              Showing {filtered.length} products
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {filtered.map(p => {
-                const Icon = getProductIcon(p.name)
-                return (
-                  <motion.div
-                    key={p.id}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="rounded-lg border border-border/40 bg-card overflow-hidden hover:border-primary/40 hover:shadow-md transition-all flex flex-col"
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            {products.map((p, i) => {
+              const price = getPrice(p)
+              const stockQty = getStockQty(p)
+              const inStock = checkInStock(p)
+              return (
+                <motion.div
+                  key={p.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: Math.min(i * 0.02, 0.3) }}
+                >
+                  <Card
+                    className="overflow-hidden hover:border-primary/40 transition-colors group cursor-pointer"
+                    onClick={() => inStock && addToCart(p)}
                   >
-                    {/* Image */}
-                    <div className="aspect-square bg-muted/30 flex items-center justify-center overflow-hidden">
+                    <div className="aspect-square bg-muted/30 relative overflow-hidden">
                       {p.image ? (
-                        <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
                       ) : (
-                        <Icon className="h-12 w-12 text-primary/30" />
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Package className="h-8 w-8 text-muted-foreground/30" />
+                        </div>
+                      )}
+                      {!inStock && (
+                        <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
+                          <Badge variant="secondary" className="text-[10px]">Out of stock</Badge>
+                        </div>
                       )}
                     </div>
-
-                    {/* Info */}
-                    <div className="p-3 flex flex-col gap-2 flex-1">
-                      <div className="text-sm font-medium line-clamp-2">{p.name}</div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-base font-bold text-primary">{formatNGN(p.price)}</span>
-                        {p.hasWholesale && (
-                          <Badge variant="outline" className="text-[9px] bg-emerald-500/10 text-emerald-500 border-emerald-500/30">
-                            Wholesale
-                          </Badge>
-                        )}
+                    <CardContent className="p-3">
+                      <div className="text-xs font-medium line-clamp-2 h-8 leading-4">
+                        {p.name}
                       </div>
-
-                      {/* Stock status */}
-                      <div className="text-[10px]">
-                        {p.stockStatus === 'IN_STOCK' && (
-                          <span className="text-emerald-500 flex items-center gap-1">
-                            <CheckCircle2 className="h-3 w-3" /> In Stock ({p.currentStock})
-                          </span>
-                        )}
-                        {p.stockStatus === 'LOW_STOCK' && (
-                          <span className="text-amber-500 flex items-center gap-1">
-                            <AlertCircle className="h-3 w-3" /> Low Stock ({p.currentStock})
-                          </span>
-                        )}
-                        {p.stockStatus === 'OUT_OF_STOCK' && (
-                          <span className="text-rose-500 flex items-center gap-1">
-                            <X className="h-3 w-3" /> Out of Stock
-                          </span>
-                        )}
+                      <div className="mt-1.5 flex items-center justify-between">
+                        <div className="text-sm font-bold text-primary">
+                          {formatNGN(price)}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {inStock ? (
+                            <Badge variant="outline" className="text-[9px] bg-emerald-500/10 text-emerald-600">
+                              {stockQty > 0 ? `${stockQty}` : 'In stock'}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[9px] bg-rose-500/10 text-rose-500">
+                              0
+                            </Badge>
+                          )}
+                        </div>
                       </div>
-
-                      {/* Add to cart */}
                       <Button
                         size="sm"
-                        className="w-full mt-auto"
-                        disabled={p.stockStatus === 'OUT_OF_STOCK'}
-                        onClick={() => addToCart(p)}
+                        className="w-full mt-2 h-7 text-xs"
+                        disabled={!inStock}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          addToCart(p)
+                        }}
                       >
-                        {p.stockStatus === 'OUT_OF_STOCK' ? 'Unavailable' : (
-                          <><Plus className="h-3.5 w-3.5" /> Add to Cart</>
-                        )}
+                        <ShoppingBag className="h-3 w-3 mr-1" />
+                        Add
                       </Button>
-                    </div>
-                  </motion.div>
-                )
-              })}
-            </div>
-          </>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              )
+            })}
+          </div>
         )}
       </main>
 
-      {/* Cart Drawer */}
-      <Sheet open={cartOpen} onOpenChange={setCartOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle className="flex items-center gap-2">
-              <ShoppingCart className="h-4 w-4" /> Your Cart ({cartCount})
-            </SheetTitle>
-          </SheetHeader>
-
-          {cart.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-64 text-center text-muted-foreground">
-              <ShoppingCart className="h-12 w-12 mb-2 opacity-40" />
-              <p className="text-sm">Your cart is empty</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => setCartOpen(false)}>
-                Continue Shopping
-              </Button>
+      {cartOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="absolute inset-0 bg-black/50" onClick={() => setCartOpen(false)} />
+          <div className="relative w-full max-w-md bg-background h-full overflow-y-auto shadow-xl">
+            <div className="sticky top-0 bg-background border-b p-4 flex items-center justify-between">
+              <h2 className="font-bold flex items-center gap-2">
+                <ShoppingBag className="h-5 w-5" /> Your Cart ({cartCount})
+              </h2>
+              <Button variant="ghost" size="sm" onClick={() => setCartOpen(false)}>Close</Button>
             </div>
-          ) : (
-            <div className="px-4 pb-6 space-y-3 mt-4">
-              <AnimatePresence initial={false}>
-                {cart.map((item, i) => (
-                  <motion.div
-                    key={item.productId}
-                    layout
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 30 }}
-                    className="rounded-lg border border-border/40 p-3 flex items-center gap-3"
-                  >
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium line-clamp-1">{item.productName}</div>
-                      <div className="text-xs text-muted-foreground">{formatNGN(item.price)} each</div>
+            <div className="p-4 space-y-3">
+              {cart.length === 0 ? (
+                <div className="text-center py-12">
+                  <ShoppingBag className="h-12 w-12 mx-auto text-muted-foreground/40 mb-3" />
+                  <p className="text-sm text-muted-foreground">Your cart is empty</p>
+                </div>
+              ) : (
+                <>
+                  {cart.map((item) => (
+                    <div key={item.productId} className="flex items-center gap-3 rounded-lg border p-2">
+                      <div className="h-12 w-12 rounded bg-muted/30 overflow-hidden shrink-0">
+                        {item.image ? (
+                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Package className="h-5 w-5 text-muted-foreground/40" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-sm font-medium line-clamp-1">{item.name}</div>
+                        <div className="text-xs text-muted-foreground">{formatNGN(item.price)} each</div>
+                        <div className="flex items-center gap-2 mt-1">
+                          <Button size="sm" variant="outline" className="h-6 w-6 p-0" onClick={() => updateQty(item.productId, -1)}>−</Button>
+                          <span className="text-sm font-medium w-6 text-center">{item.quantity}</span>
+                          <Button size="sm" variant="outline" className="h-6 w-6 p-0" onClick={() => updateQty(item.productId, 1)}>+</Button>
+                          <Button size="sm" variant="ghost" className="h-6 text-xs ml-auto text-rose-500" onClick={() => removeFromCart(item.productId)}>Remove</Button>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateQty(item.productId, -1)}>
-                        <Minus className="h-3 w-3" />
+                  ))}
+                  <div className="border-t pt-3 mt-4">
+                    <div className="flex justify-between text-lg font-bold">
+                      <span>Total</span>
+                      <span className="text-primary">{formatNGN(cartTotal)}</span>
+                    </div>
+                    <Link href="/shop/checkout" onClick={() => setCartOpen(false)}>
+                      <Button className="w-full mt-3 bg-brand-gradient text-white border-0">
+                        Checkout <ChevronRight className="h-4 w-4" />
                       </Button>
-                      <span className="w-8 text-center text-sm font-medium">{item.quantity}</span>
-                      <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => updateQty(item.productId, 1)}>
-                        <Plus className="h-3 w-3" />
-                      </Button>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold">{formatNGN(item.price * item.quantity)}</div>
-                      <button onClick={() => removeFromCart(item.productId)} className="text-[10px] text-rose-500 hover:underline">
-                        Remove
-                      </button>
-                    </div>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-
-              {/* Totals */}
-              <div className="border-t border-border/40 pt-3 space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-medium">{formatNGN(cartTotal)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Delivery Fee</span>
-                  <span className="font-medium">{formatNGN(deliveryFee)}</span>
-                </div>
-                <div className="flex justify-between text-base font-bold">
-                  <span>Total</span>
-                  <span className="text-primary">{formatNGN(cartTotal + deliveryFee)}</span>
-                </div>
-              </div>
-
-              <Button
-                className="w-full h-11"
-                onClick={() => {
-                  setCartOpen(false)
-                  router.push('/shop/checkout')
-                }}
-              >
-                Proceed to Checkout <ArrowRight className="h-4 w-4 ml-1" />
-              </Button>
+                    </Link>
+                  </div>
+                </>
+              )}
             </div>
-          )}
-        </SheetContent>
-      </Sheet>
-      {/* Mobile bottom nav */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 glass-strong border-t border-border/40">
-        <div className="flex items-center justify-around h-14 px-2">
-          <button onClick={() => router.push('/')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
-            <Store className="h-5 w-5" /><span className="text-[9px]">Home</span>
-          </button>
-          <button className="flex flex-col items-center gap-0.5 text-primary">
-            <ShoppingBag className="h-5 w-5" /><span className="text-[9px]">Shop</span>
-          </button>
-          <button onClick={() => router.push('/shop/checkout')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
-            <ShoppingCart className="h-5 w-5" /><span className="text-[9px]">Cart</span>
-          </button>
-          <button onClick={() => router.push('/shop/track')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
-            <Package className="h-5 w-5" /><span className="text-[9px]">Track</span>
-          </button>
-          <button onClick={() => router.push('/login')} className="flex flex-col items-center gap-0.5 text-muted-foreground">
-            <User className="h-5 w-5" /><span className="text-[9px]">Account</span>
-          </button>
+          </div>
         </div>
-      </nav>
+      )}
     </div>
   )
 }

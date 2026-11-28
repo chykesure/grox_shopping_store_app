@@ -371,7 +371,7 @@ function ProductForm({ onSaved, onCancel, initial }: {
   const [submitting, setSubmitting] = React.useState(false)
 
   React.useEffect(() => {
-    api.get<any>('/api/categories').then(res => setCategories(Array.isArray(res) ? res : (res.categories || []))).catch(() => {})
+    api.get<any>('/api/categories').then(res => setCategories(Array.isArray(res) ? res : (res.categories || []))).catch(() => { })
   }, [])
 
   React.useEffect(() => {
@@ -391,7 +391,9 @@ function ProductForm({ onSaved, onCancel, initial }: {
   function onImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 1.5 * 1024 * 1024) { toast.error('Image too large (max 1.5 MB)'); return }
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error('Image too large (max 50 MB)'); return
+    }
     const reader = new FileReader()
     reader.onloadend = () => setImage(reader.result as string)
     reader.readAsDataURL(file)
@@ -411,7 +413,7 @@ function ProductForm({ onSaved, onCancel, initial }: {
       if (initial) { await api.put(`/api/products/${initial.id}`, body); toast.success('Product updated') }
       else { await api.post('/api/products', body); toast.success('Product created') }
       onSaved()
-    } catch {} finally { setSubmitting(false) }
+    } catch { } finally { setSubmitting(false) }
   }
 
   return (
@@ -489,7 +491,7 @@ function EditProductTab({ initialId, onBack }: { initialId: string | null; onBac
   const [loading, setLoading] = React.useState(false)
   const [showDelete, setShowDelete] = React.useState(false)
 
-  React.useEffect(() => { api.get<Product[]>('/api/products', { query: { includeInactive: 'true' } }).then(setProducts).catch(() => {}) }, [])
+  React.useEffect(() => { api.get<Product[]>('/api/products', { query: { includeInactive: 'true' } }).then(setProducts).catch(() => { }) }, [])
   React.useEffect(() => { setSelectedId(initialId || '') }, [initialId])
   React.useEffect(() => {
     if (!selectedId) { setProduct(null); return }
@@ -499,7 +501,7 @@ function EditProductTab({ initialId, onBack }: { initialId: string | null; onBac
 
   async function handleDelete() {
     if (!product) return
-    try { await api.delete(`/api/products/${product.id}`); toast.success('Product deactivated'); setShowDelete(false); setSelectedId(''); setProduct(null); api.get<Product[]>('/api/products', { query: { includeInactive: 'true' } }).then(setProducts).catch(() => {}) } catch {}
+    try { await api.delete(`/api/products/${product.id}`); toast.success('Product deactivated'); setShowDelete(false); setSelectedId(''); setProduct(null); api.get<Product[]>('/api/products', { query: { includeInactive: 'true' } }).then(setProducts).catch(() => { }) } catch { }
   }
 
   return (

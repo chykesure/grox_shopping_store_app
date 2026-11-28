@@ -15,6 +15,7 @@ import { ShoppingBag } from 'lucide-react'
 import { useAppStore } from '@/lib/store'
 import { useAuth } from '@/components/auth-provider'
 import { POS_NAV, hasPermission, APP_NAME, APP_TAGLINE } from '@/lib/constants'
+import { api } from '@/lib/fetcher'
 
 const ICONS: Record<string, LucideIcon> = {
   LayoutDashboard, ScanLine, ShoppingCart, Undo2, Package, FolderTree,
@@ -33,6 +34,25 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname()
   const { user, permissions } = useAuth()
   const navRef = React.useRef<HTMLElement>(null)
+
+  // Pending online orders count for badge
+  const [pendingOrders, setPendingOrders] = React.useState(0)
+
+  React.useEffect(() => {
+    // Fetch pending count immediately
+    api.get<{ pending: number }>('/api/online-orders/count')
+      .then((data) => setPendingOrders(data.pending || 0))
+      .catch(() => {})
+
+    // Poll every 60 seconds
+    const interval = setInterval(() => {
+      api.get<{ pending: number }>('/api/online-orders/count')
+        .then((data) => setPendingOrders(data.pending || 0))
+        .catch(() => {})
+    }, 60000)
+
+    return () => clearInterval(interval)
+  }, [])
 
   // Save sidebar scroll position before navigation, restore on mount
   React.useEffect(() => {
@@ -155,6 +175,11 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                         )}
                         <Icon className={`h-4 w-4 shrink-0 ${isRouteActive ? 'text-primary' : ''}`} />
                         {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                        {item.id === 'online-orders' && pendingOrders > 0 && !sidebarCollapsed && (
+                          <span className="ml-auto h-5 min-w-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                            {pendingOrders}
+                          </span>
+                        )}
                       </Link>
                     )
                   }
@@ -190,6 +215,11 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                       )}
                       <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-primary' : ''}`} />
                       {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      {item.id === 'online-orders' && pendingOrders > 0 && !sidebarCollapsed && (
+                        <span className="ml-auto h-5 min-w-5 px-1.5 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                          {pendingOrders}
+                        </span>
+                      )}
                     </Link>
                   )
                 })}

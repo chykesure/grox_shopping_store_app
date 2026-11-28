@@ -133,8 +133,8 @@ function CompanyTab() {
   function onLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 1.5 * 1024 * 1024) {
-      toast.error('Logo too large (max 1.5 MB)')
+    if (file.size > 50 * 1024 * 1024) {
+      toast.error('Logo too large (max 50 MB)')
       return
     }
     const reader = new FileReader()

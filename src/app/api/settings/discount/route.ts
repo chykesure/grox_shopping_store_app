@@ -1,55 +1,58 @@
-// GET  /api/settings/discount — returns current discount settings
-// POST /api/settings/discount — updates discount settings (ADMIN only)
-import { NextResponse, type NextRequest } from 'next/server'
+// GET  /api/settings/discount — get current discount settings
+// PUT  /api/settings/discount — update discount settings (admin only)
+import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { getCurrentUser } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
+import { PERMISSIONS } from '@/lib/constants'
+import { mapErr, toNumber } from '@/lib/api'
+
+const COMPANY_ID = 'company-singleton'
 
 export async function GET() {
   try {
-    const user = await getCurrentUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-
-    let company = await db.company.findFirst()
+    const company = await db.company.findUnique({ where: { id: COMPANY_ID } })
     if (!company) {
-      company = await db.company.create({ data: { name: 'Grox Supermarket' } })
+      return NextResponse.json({
+        data: { enabled: false, rate: 0 }
+      })
     }
-
     return NextResponse.json({
-      enabled: company.discountEnabled,
-      rate: company.discountRate,
+      data: {
+        enabled: company.discountEnabled,
+        rate: company.discountRate,
+      }
     })
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 })
+    return mapErr(e)
   }
 }
 
-export async function POST(req: NextRequest) {
+export async function PUT(req: NextRequest) {
   try {
-    const user = await getCurrentUser()
-    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (user.role !== 'SUPER_ADMIN') {
-      return NextResponse.json({ error: 'Only admins can change discount settings' }, { status: 403 })
-    }
-
+    await requirePermission(PERMISSIONS.COMPANY_SETTINGS)
     const body = await req.json()
+
     const enabled = Boolean(body.enabled)
-    const rate = Math.max(0, Math.min(100, Number(body.rate) || 0))
+    const rate = Math.max(0, Math.min(100, toNumber(body.rate)))
 
-    let company = await db.company.findFirst()
-    if (!company) {
-      company = await db.company.create({ data: { name: 'Grox Supermarket' } })
-    }
-
-    const updated = await db.company.update({
-      where: { id: company.id },
-      data: { discountEnabled: enabled, discountRate: rate },
+    const company = await db.company.upsert({
+      where: { id: COMPANY_ID },
+      update: { discountEnabled: enabled, discountRate: rate },
+      create: {
+        id: COMPANY_ID,
+        name: 'GROX SHOPPING STORE',
+        discountEnabled: enabled,
+        discountRate: rate,
+      },
     })
 
     return NextResponse.json({
-      enabled: updated.discountEnabled,
-      rate: updated.discountRate,
+      data: {
+        enabled: company.discountEnabled,
+        rate: company.discountRate,
+      }
     })
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 })
+    return mapErr(e)
   }
 }

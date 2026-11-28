@@ -108,6 +108,15 @@ export function POSView() {
   const [discountSettings, setDiscountSettings] = React.useState<{ enabled: boolean; rate: number }>({ enabled: false, rate: 0 })
 
 
+  React.useEffect(() => {
+    fetch('/api/settings/discount')
+      .then(r => r.json())
+      .then(data => {
+        if (data.data) setDiscountSettings(data.data)
+      })
+      .catch(() => { })
+  }, [])
+
   // Exit button — logout cashier (they can't access dashboard), or send admin/manager back
   const handleExit = async () => {
     if (user?.role === 'CASHIER') {
