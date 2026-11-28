@@ -44,10 +44,16 @@ interface ProductRow {
   costPrice: number
   sellingPrice: number
   wholesalePrice: number
+  stockWholesalePrice?: number
   wholesalePackSize: number
   currentStock: number
   image: string | null
   isActive: boolean
+}
+
+/** Wholesale price actually used by the sale API = the Stock row's price (falls back to product) */
+function effectiveWholesalePrice(p: ProductRow): number {
+  return typeof p.stockWholesalePrice === 'number' ? p.stockWholesalePrice : p.wholesalePrice
 }
 
 interface Customer {
@@ -107,14 +113,22 @@ export function POSView() {
   const [productCache, setProductCache] = React.useState<ProductRow[]>([])
   const [discountSettings, setDiscountSettings] = React.useState<{ enabled: boolean; rate: number }>({ enabled: false, rate: 0 })
 
-
+  // Discount settings come from the admin Settings module. Refresh on mount,
+  // on window focus and every 60s so changes made by an admin propagate to
+  // open POS terminals without a full page reload.
   React.useEffect(() => {
-    fetch('/api/settings/discount')
-      .then(r => r.json())
-      .then(data => {
-        if (data.data) setDiscountSettings(data.data)
-      })
-      .catch(() => { })
+    const load = () => {
+      api.get<{ enabled: boolean; rate: number }>('/api/settings/discount')
+        .then(setDiscountSettings)
+        .catch(() => { })
+    }
+    load()
+    const interval = setInterval(load, 60_000)
+    window.addEventListener('focus', load)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', load)
+    }
   }, [])
 
   // Exit button — logout cashier (they can't access dashboard), or send admin/manager back
@@ -189,12 +203,6 @@ export function POSView() {
     api.get<ProductRow[]>('/api/products').then(res => {
       setProductCache(Array.isArray(res) ? res : [])
     }).catch(() => { })
-  }, [])
-
-  React.useEffect(() => {
-    api.get<{ enabled: boolean; rate: number }>('/api/settings/discount')
-      .then(setDiscountSettings)
-      .catch(() => { })
   }, [])
 
 
@@ -273,7 +281,7 @@ export function POSView() {
       setTimeout(() => barcodeRef.current?.focus(), 50)
       return
     }
-    const hasWholesale = p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice
+    const hasWholesale = p.wholesalePackSize > 1 && effectiveWholesalePrice(p) > 0 && effectiveWholesalePrice(p) < p.sellingPrice
     if (hasWholesale) {
       setWholesaleProduct(p)
       setWholesalePackCount(1)
@@ -293,8 +301,9 @@ export function POSView() {
   }
 
   function addToWholesaleCart(p: ProductRow, packCount: number) {
+    const wPrice = effectiveWholesalePrice(p)
     const totalQty = packCount * p.wholesalePackSize
-    const perPiecePrice = p.wholesalePrice
+    const perPiecePrice = wPrice
     const subtotal = totalQty * perPiecePrice  // FIXED: multiply by total quantity
     addToCart({
       productId: p.id, productName: p.name, sku: p.sku, barcode: p.barcode || undefined,
@@ -341,10 +350,11 @@ export function POSView() {
 
   const subtotal = cart.reduce((acc, c) => acc + c.subtotal, 0)
   const totalItems = cart.reduce((acc, c) => acc + c.quantity, 0)
+  // Round to 2dp so the POS preview matches exactly what the sale API stores
   const discountAmount = discountSettings.enabled && discountSettings.rate > 0
-    ? (subtotal * discountSettings.rate) / 100
+    ? Math.round((subtotal * discountSettings.rate) / 100 * 100) / 100
     : 0
-  const total = subtotal - discountAmount
+  const total = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100)
 
   if (!canScan) {
     return (
@@ -513,13 +523,13 @@ export function POSView() {
                               <div className="text-[10px] text-muted-foreground font-mono">{item.sku}</div>
                             </div>
                           </div>
-                          <button onClick={() => removeFromCart(item.productId)} className="text-muted-foreground hover:text-destructive transition-colors shrink-0"><X className="h-4 w-4" /></button>
+                          <button onClick={() => removeFromCart(item.productId, item.type)} className="text-muted-foreground hover:text-destructive transition-colors shrink-0"><X className="h-4 w-4" /></button>
                         </div>
                         <div className="flex items-center justify-between gap-2 pl-8">
                           <div className="flex items-center gap-1">
-                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)))}><Minus className="h-2.5 w-2.5" /></Button>
-                            <Input className="h-6 w-12 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n) }} />
-                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1))}><Plus className="h-2.5 w-2.5" /></Button>
+                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, Math.max(1, item.quantity - (item.type === 'WHOLESALE' ? item.packCount || 1 : 1)), item.type)}><Minus className="h-2.5 w-2.5" /></Button>
+                            <Input className="h-6 w-12 text-center text-xs px-1" value={item.quantity} onChange={(e) => { const n = parseInt(e.target.value, 10); if (!isNaN(n) && n > 0) updateCartQty(item.productId, n, item.type) }} />
+                            <Button variant="outline" size="icon" className="h-6 w-6" onClick={() => updateCartQty(item.productId, item.quantity + (item.type === 'WHOLESALE' ? item.packCount || 1 : 1), item.type)}><Plus className="h-2.5 w-2.5" /></Button>
                           </div>
                           <div className="text-right">
                             <div className="text-[10px] font-mono text-muted-foreground">
@@ -603,7 +613,7 @@ export function POSView() {
                   <div className="text-xs text-muted-foreground">Retail</div><div className="text-base font-semibold">{formatNGN(wholesaleProduct.sellingPrice)}</div><div className="text-[10px] text-muted-foreground">per piece</div>
                 </button>
                 <button type="button" onClick={() => setWholesaleMode('WHOLESALE')} className={`text-left rounded-md border p-3 ${wholesaleMode === 'WHOLESALE' ? 'border-primary bg-primary/10' : 'border-border/40 hover:bg-accent/30'}`}>
-                  <div className="text-xs text-muted-foreground">Wholesale</div><div className="text-base font-semibold text-emerald-500">{formatNGN(wholesaleProduct.wholesalePrice)}</div><div className="text-[10px] text-muted-foreground">{wholesaleProduct.wholesalePackSize} pcs/pack</div>
+                  <div className="text-xs text-muted-foreground">Wholesale</div><div className="text-base font-semibold text-emerald-500">{formatNGN(effectiveWholesalePrice(wholesaleProduct))}</div><div className="text-[10px] text-muted-foreground">{wholesaleProduct.wholesalePackSize} pcs/pack</div>
                 </button>
               </div>
               {wholesaleMode === 'WHOLESALE' && (
@@ -612,7 +622,7 @@ export function POSView() {
                   <Input type="number" min={1} value={wholesalePackCount} onChange={(e) => setWholesalePackCount(Math.max(1, parseInt(e.target.value, 10) || 1))} className="w-24 text-center" />
                   <div className="flex-1 text-right">
                     <div className="text-xs text-muted-foreground">{wholesalePackCount} × {wholesaleProduct.wholesalePackSize} = {wholesalePackCount * wholesaleProduct.wholesalePackSize} pcs</div>
-                    <div className="font-semibold text-primary">{formatNGN(wholesalePackCount * wholesaleProduct.wholesalePackSize * wholesaleProduct.wholesalePrice)}</div>
+                    <div className="font-semibold text-primary">{formatNGN(wholesalePackCount * wholesaleProduct.wholesalePackSize * effectiveWholesalePrice(wholesaleProduct))}</div>
                   </div>
                 </div>
               )}

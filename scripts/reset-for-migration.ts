@@ -45,7 +45,7 @@ async function main() {
       id: 'company-singleton',
       name: 'Grox Shopping Store',
       address: 'B338 Imo-Akure Road, Ilesha, Osun State',
-      phone: '+234 800 000 0000',
+      phone: '+234 816 704 2150',
       email: 'info@groxstore.com',
       currency: 'NGN',
       currencySymbol: '₦',

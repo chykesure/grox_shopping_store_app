@@ -278,6 +278,12 @@ export async function POST(req: NextRequest) {
     const stocks = await db.stock.findMany({ where: { productId: { in: productIds } } })
     const stockMap = new Map(stocks.map((s) => [s.productId, s]))
 
+    // Match /api/sales: discount comes from admin Settings, applied server-side
+    const company = await db.company.findUnique({ where: { id: 'company-singleton' } })
+    const discountRate = company?.discountEnabled === true
+      ? Math.max(0, Math.min(100, company?.discountRate ?? 0))
+      : 0
+
     const result = await db.$transaction(async (tx) => {
       // 1. Atomic invoice number
       const counter = await tx.counter.upsert({
@@ -308,7 +314,7 @@ export async function POST(req: NextRequest) {
 
         let subtotal: number
         if (raw.type === 'WHOLESALE') {
-          subtotal = toInt(raw.packCount) * stock.wholesalePrice
+          subtotal = toInt(raw.packCount) * (product.wholesalePackSize || 1) * stock.wholesalePrice
         } else {
           subtotal = toInt(raw.quantity) * toNumber(raw.price)
         }
@@ -327,8 +333,10 @@ export async function POST(req: NextRequest) {
       }
 
       const subtotal = saleItems.reduce((acc, i) => acc + i.subtotal, 0)
-      const discount = toNumber(body.discount)
-      const total = Math.max(0, subtotal - discount)
+      // Server-computed discount (rounded) — ignore client-sent value
+      const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
+      const discount = round2((subtotal * discountRate) / 100)
+      const total = Math.max(0, round2(subtotal - discount))
 
       // 3. Create the sale record (items as JSON string)
       const sale = await tx.sale.create({

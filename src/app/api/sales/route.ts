@@ -9,6 +9,11 @@ import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
 import * as fs from 'fs'
 import * as path from 'path'
 
+/** Round to 2 decimal places (money-safe) — avoids Float drift like 16.66666666 */
+function round2(n: number): number {
+  return Math.round((n + Number.EPSILON) * 100) / 100
+}
+
 interface IncomingItem {
   productId: string
   quantity: number
@@ -328,6 +333,15 @@ export async function POST(req: NextRequest) {
     const stocks = await db.stock.findMany({ where: { productId: { in: productIds } } })
     const stockMap = new Map(stocks.map((s) => [s.productId, s]))
 
+    // Discount settings are ADMIN-controlled (Settings module) and are applied
+    // SERVER-SIDE so the stored sale always matches company configuration.
+    // The client-sent body.discount is intentionally ignored: it used to be
+    // trusted blindly, so a failed/stale settings fetch on the POS silently
+    // stored sales with discount = 0 (and any client could send any amount).
+    const company = await db.company.findUnique({ where: { id: 'company-singleton' } })
+    const discountEnabled = company?.discountEnabled === true
+    const discountRate = discountEnabled ? Math.max(0, Math.min(100, company?.discountRate ?? 0)) : 0
+
     const result = await db.$transaction(async (tx) => {
       // 1. Atomic invoice number
       const counter = await tx.counter.upsert({
@@ -359,12 +373,14 @@ export async function POST(req: NextRequest) {
           throw new Error(`Insufficient stock for ${product.name} (available: ${stock.quantity}, requested: ${qtyFromInventory})`)
         }
 
-        // Subtotal:
+        // Subtotal (must match what the POS preview shows the cashier):
         //  - RETAIL: quantity * price (price = retail unit price from body)
-        //  - WHOLESALE: packCount * stock.wholesalePrice (per pack)
+        //  - WHOLESALE: packCount * packSize * wholesalePrice (per-piece price)
+        //    FIX: packSize factor was missing server-side, so stored wholesale
+        //    totals disagreed with the POS screen whenever packSize > 1.
         let subtotal: number
         if (raw.type === 'WHOLESALE') {
-          subtotal = toInt(raw.packCount) * stock.wholesalePrice
+          subtotal = toInt(raw.packCount) * (product.wholesalePackSize || 1) * stock.wholesalePrice
         } else {
           subtotal = toInt(raw.quantity) * toNumber(raw.price)
         }
@@ -383,9 +399,10 @@ export async function POST(req: NextRequest) {
         })
       }
 
-      const subtotal = saleItems.reduce((acc, i) => acc + i.subtotal, 0)
-      const discount = toNumber(body.discount)
-      const total = Math.max(0, subtotal - discount)
+      const subtotal = round2(saleItems.reduce((acc, i) => acc + i.subtotal, 0))
+      // Server-computed discount (rounded) — single source of truth
+      const discount = round2((subtotal * discountRate) / 100)
+      const total = Math.max(0, round2(subtotal - discount))
 
       // 3. Create the sale record (items as JSON string)
       const sale = await tx.sale.create({

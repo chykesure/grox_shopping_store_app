@@ -14,8 +14,8 @@ interface AppState {
   cartCustomer: { id: string; name: string } | null
   cartPaymentMode: string
   addToCart: (item: CartItem) => void
-  updateCartQty: (productId: string, qty: number) => void
-  removeFromCart: (productId: string) => void
+  updateCartQty: (productId: string, qty: number, type?: 'RETAIL' | 'WHOLESALE') => void
+  removeFromCart: (productId: string, type?: 'RETAIL' | 'WHOLESALE') => void
   clearCart: () => void
   setCartCustomer: (c: { id: string; name: string } | null) => void
   setCartPaymentMode: (mode: string) => void
@@ -54,16 +54,22 @@ export const useAppStore = create<AppState>()(
           set({ cart: [...cart, item] })
         }
       },
-      updateCartQty: (productId, qty) =>
+      // Match by productId + type: the same product can sit in the cart as
+      // both a RETAIL and a WHOLESALE line — updating one must not touch the other.
+      updateCartQty: (productId, qty, type) =>
         set({
           cart: get().cart.map(c =>
-            c.productId === productId
+            c.productId === productId && (!type || c.type === type)
               ? { ...c, quantity: qty, subtotal: qty * c.price }
               : c
           ),
         }),
-      removeFromCart: (productId) =>
-        set({ cart: get().cart.filter(c => c.productId !== productId) }),
+      removeFromCart: (productId, type) =>
+        set({
+          cart: get().cart.filter(
+            c => !(c.productId === productId && (!type || c.type === type))
+          ),
+        }),
       clearCart: () => set({ cart: [], cartCustomer: null, cartPaymentMode: 'CASH' }),
       setCartCustomer: (c) => set({ cartCustomer: c }),
       setCartPaymentMode: (mode) => set({ cartPaymentMode: mode }),

@@ -157,7 +157,9 @@ function CompanyTab() {
         receiptFooter: receiptFooter || null,
       })
       // Also save discount settings (admin-only via API)
-      await api.post('/api/settings/discount', {
+      // NOTE: this endpoint only implements GET + PUT — using POST here used to
+      // fail with 405 Method Not Allowed, so the discount was never persisted.
+      await api.put('/api/settings/discount', {
         enabled: discountEnabled,
         rate: discountRate,
       })

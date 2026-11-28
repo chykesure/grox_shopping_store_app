@@ -8,7 +8,7 @@ export const CURRENCY_SYMBOL = '₦'
 export const DEFAULT_STORE = {
   name: 'Grox Shopping Store',
   address: 'B338 Imo-Akure Road, Ilesha, Osun State',
-  phone: '+234 800 000 0000',
+  phone: '+234 816 704 2150',
   email: 'info@groxstore.com',
   currency: 'NGN',
   currencySymbol: '₦',
@@ -314,7 +314,7 @@ export const POS_NAV: NavGroup[] = [
       },
     ],
   },
-    // ↓↓↓ ADD THIS NEW GROUP at the end of POS_NAV ↓↓↓
+  // ↓↓↓ ADD THIS NEW GROUP at the end of POS_NAV ↓↓↓
   {
     id: 'online-store',
     label: 'Online Store',
