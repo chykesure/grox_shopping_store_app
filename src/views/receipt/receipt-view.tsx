@@ -53,9 +53,9 @@ interface CompanyInfo {
 }
 
 export function ReceiptView() {
-  const { user } = useAuth()
+  const {user, permissions } = useAuth()
   const { setActiveView } = useAppStore()
-  const canPrint = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RECEIPT_PRINT)
+  const canPrint = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RECEIPT_PRINT, permissions)
 
   const [invoiceNumber, setInvoiceNumber] = React.useState('')
   const [sale, setSale] = React.useState<SaleDetail | null>(null)

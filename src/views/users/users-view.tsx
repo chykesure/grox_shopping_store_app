@@ -47,6 +47,15 @@ interface UserRow {
   createdAt: string
 }
 
+interface RoleOption { name: string; isSystem: boolean; isCustom: boolean }
+
+const SYSTEM_ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN: 'Super Admin',
+  ADMIN: 'Admin',
+  MANAGER: 'Manager',
+  CASHIER: 'Cashier',
+}
+
 const ROLE_BADGES: Record<string, string> = {
   SUPER_ADMIN: 'bg-rose-500/15 text-rose-500 border-rose-500/30',
   ADMIN: 'bg-violet-500/15 text-violet-500 border-violet-500/30',
@@ -55,10 +64,11 @@ const ROLE_BADGES: Record<string, string> = {
 }
 
 export function UsersView() {
-  const { user } = useAuth()
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE)
+  const {user, permissions } = useAuth()
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE, permissions)
   const [tab, setTab] = React.useState('all')
   const [users, setUsers] = React.useState<UserRow[]>([])
+  const [roleOptions, setRoleOptions] = React.useState<RoleOption[]>([])
   const [loading, setLoading] = React.useState(true)
   const [search, setSearch] = React.useState('')
   const [editing, setEditing] = React.useState<UserRow | null>(null)
@@ -74,6 +84,15 @@ export function UsersView() {
   }, [canManage])
 
   React.useEffect(() => { fetch() }, [fetch])
+
+  // FIX: load every available role (system + custom RBAC roles) so the
+  // Add/Edit dialogs can actually assign roles created in the RBAC view.
+  React.useEffect(() => {
+    if (!canManage) return
+    api.get<Array<{ name: string; isSystem: boolean; isCustom: boolean }>>('/api/roles')
+      .then((roles) => setRoleOptions(roles.map((r) => ({ name: r.name, isSystem: r.isSystem, isCustom: r.isCustom }))))
+      .catch(() => { })
+  }, [canManage])
 
   const filtered = React.useMemo(() => {
     if (!search.trim()) return users
@@ -209,9 +228,10 @@ export function UsersView() {
           {/* Edit dialog */}
           <EditUserDialog
             user={editing}
+            roles={roleOptions}
             onOpenChange={(o) => !o && setEditing(null)}
             onSaved={() => { setEditing(null); fetch() }}
-          />
+ />
 
           {/* Delete confirm (deactivate) */}
           <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
@@ -245,7 +265,7 @@ export function UsersView() {
         </TabsContent>
 
         <TabsContent value="add">
-          <AddUserTab onSaved={() => { setTab('all'); fetch() }} />
+          <AddUserTab roles={roleOptions} onSaved={() => { setTab('all'); fetch() }} />
         </TabsContent>
 
         <TabsContent value="reset">
@@ -256,7 +276,7 @@ export function UsersView() {
   )
 }
 
-function AddUserTab({ onSaved }: { onSaved: () => void }) {
+function AddUserTab({ roles, onSaved }: { roles: RoleOption[]; onSaved: () => void }) {
   const [username, setUsername] = React.useState('')
   const [email, setEmail] = React.useState('')
   const [role, setRole] = React.useState<Role>('CASHIER')
@@ -310,10 +330,15 @@ function AddUserTab({ onSaved }: { onSaved: () => void }) {
             <Select value={role} onValueChange={(v) => setRole(v as Role)}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="CASHIER">Cashier</SelectItem>
-                <SelectItem value="MANAGER">Manager</SelectItem>
-                <SelectItem value="ADMIN">Admin</SelectItem>
-                <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
+                {roles.length === 0
+                  ? Object.entries(SYSTEM_ROLE_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>{label}</SelectItem>
+                  ))
+                  : roles.map((r) => (
+                    <SelectItem key={r.name} value={r.name}>
+                      {SYSTEM_ROLE_LABELS[r.name] || `${r.name.replace(/_/g, ' ')}${r.isCustom ? ' (custom)' : ''}`}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>
@@ -425,8 +450,9 @@ function ResetPasswordTab({ users, onSaved }: { users: UserRow[]; onSaved: () =>
   )
 }
 
-function EditUserDialog({ user, onOpenChange, onSaved }: {
+function EditUserDialog({ user, roles, onOpenChange, onSaved }: {
   user: UserRow | null
+  roles: RoleOption[]
   onOpenChange: (v: boolean) => void
   onSaved: () => void
 }) {
@@ -489,10 +515,15 @@ function EditUserDialog({ user, onOpenChange, onSaved }: {
               <Select value={role} onValueChange={(v) => setRole(v as Role)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="CASHIER">Cashier</SelectItem>
-                  <SelectItem value="MANAGER">Manager</SelectItem>
-                  <SelectItem value="ADMIN">Admin</SelectItem>
-                  <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
+                  {roles.length === 0
+                    ? Object.entries(SYSTEM_ROLE_LABELS).map(([value, label]) => (
+                      <SelectItem key={value} value={value}>{label}</SelectItem>
+                    ))
+                    : roles.map((r) => (
+                      <SelectItem key={r.name} value={r.name}>
+                        {SYSTEM_ROLE_LABELS[r.name] || `${r.name.replace(/_/g, ' ')}${r.isCustom ? ' (custom)' : ''}`}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>

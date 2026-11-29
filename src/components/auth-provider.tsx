@@ -23,11 +23,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = React.useCallback(async () => {
     try {
-      const u = await api.get<SafeUser>('/api/auth/me', { silentError: true })
-      setUser(u)
-      setPermissions(null)
+      // /me now returns the caller's effective permissions alongside the user,
+      // so RBAC role changes survive page reloads (they used to be lost here —
+      // permissions were reset to null and every view fell back to defaults).
+      const res = await fetch('/api/auth/me', { credentials: 'same-origin' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json?.error || 'Not authenticated')
+      setUser(json.data)
+      setPermissions(Array.isArray(json.permissions) ? json.permissions : null)
     } catch {
       setUser(null)
+      setPermissions(null)
     } finally {
       setLoading(false)
     }

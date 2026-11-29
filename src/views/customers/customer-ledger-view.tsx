@@ -50,8 +50,8 @@ interface LedgerEntry {
 }
 
 export function CustomerLedgerView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW, permissions)
 
   const [customers, setCustomers] = React.useState<Customer[]>([])
   const [selectedCustomer, setSelectedCustomer] = React.useState<Customer | null>(null)

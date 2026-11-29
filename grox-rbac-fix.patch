@@ -1,0 +1,674 @@
+diff --git a/src/app/api/auth/me/route.ts b/src/app/api/auth/me/route.ts
+index a3d401e..0e3290a 100644
+--- a/src/app/api/auth/me/route.ts
++++ b/src/app/api/auth/me/route.ts
+@@ -1,6 +1,14 @@
+-// GET /api/auth/me — return the currently authenticated user, or 401
++// GET /api/auth/me — return the currently authenticated user (plus effective
++// permissions), or 401.
++//
++// FIX: this endpoint previously returned only the user, so after any page
++// reload the client lost the permissions it got at login and every view fell
++// back to the hardcoded role defaults — making RBAC role edits look
++// "not effective". The effective permissions now always travel with /me.
+ import { NextResponse } from 'next/server'
+ import { getCurrentUser } from '@/lib/auth'
++import { db } from '@/lib/db'
++import { ROLE_PERMISSIONS } from '@/lib/constants'
+ 
+ export async function GET() {
+   try {
+@@ -8,7 +16,21 @@ export async function GET() {
+     if (!user) {
+       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
+     }
+-    return NextResponse.json({ data: user })
++
++    // Effective permissions: DB Role row overrides defaults (same rule as
++    // requirePermission), otherwise fall back to the built-in role map.
++    let permissions: string[] | null = null
++    try {
++      const dbRole = await db.role.findUnique({ where: { name: user.role } })
++      if (dbRole) {
++        try { permissions = JSON.parse(dbRole.permissions) as string[] } catch { }
++      }
++    } catch { }
++    if (permissions === null) {
++      permissions = ROLE_PERMISSIONS[user.role] || []
++    }
++
++    return NextResponse.json({ data: user, permissions })
+   } catch (e) {
+     return NextResponse.json({ error: (e as Error).message }, { status: 500 })
+   }
+diff --git a/src/app/api/users/[id]/route.ts b/src/app/api/users/[id]/route.ts
+index c9fdecb..627fa41 100644
+--- a/src/app/api/users/[id]/route.ts
++++ b/src/app/api/users/[id]/route.ts
+@@ -60,7 +60,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
+       data.username = body.username.trim()
+     }
+     if (typeof body.role === 'string') {
+-      if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'].includes(body.role)) {
++      // FIX: accept any role that exists in the DB (RBAC custom roles), not
++      // just the 4 hardcoded system roles — custom roles used to be rejected.
++      const SYSTEM_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER']
++      const roleOk = SYSTEM_ROLES.includes(body.role) ||
++        Boolean(await db.role.findUnique({ where: { name: body.role } }).catch(() => null))
++      if (!roleOk) {
+         return fail('Invalid role', 400)
+       }
+       data.role = body.role
+diff --git a/src/app/api/users/route.ts b/src/app/api/users/route.ts
+index a002dc6..bcefaa5 100644
+--- a/src/app/api/users/route.ts
++++ b/src/app/api/users/route.ts
+@@ -7,6 +7,22 @@ import { PERMISSIONS } from '@/lib/constants'
+ import { ok, created, fail, mapErr } from '@/lib/api'
+ import type { Role, Status } from '@/lib/types'
+ 
++const SYSTEM_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER']
++
++/**
++ * FIX: the role whitelist used to be hardcoded to the 4 system roles, so roles
++ * created in the RBAC view could never be assigned to a user (the API rejected
++ * them with "Invalid role"). Now any role that exists as a DB Role row is valid.
++ */
++async function isValidRole(role: string): Promise<boolean> {
++  if (SYSTEM_ROLES.includes(role)) return true
++  try {
++    return Boolean(await db.role.findUnique({ where: { name: role } }))
++  } catch {
++    return false
++  }
++}
++
+ function serialize(u: {
+   id: string
+   email: string
+@@ -53,7 +69,7 @@ export async function POST(req: NextRequest) {
+     if (!email || !username) return fail('Email and username are required', 400)
+ 
+     const role = (body.role as string | undefined) || 'CASHIER'
+-    if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'].includes(role)) {
++    if (!(await isValidRole(role))) {
+       return fail('Invalid role', 400)
+     }
+ 
+diff --git a/src/components/auth-provider.tsx b/src/components/auth-provider.tsx
+index fa7041e..adb8909 100644
+--- a/src/components/auth-provider.tsx
++++ b/src/components/auth-provider.tsx
+@@ -23,11 +23,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
+ 
+   const refresh = React.useCallback(async () => {
+     try {
+-      const u = await api.get<SafeUser>('/api/auth/me', { silentError: true })
+-      setUser(u)
+-      setPermissions(null)
++      // /me now returns the caller's effective permissions alongside the user,
++      // so RBAC role changes survive page reloads (they used to be lost here —
++      // permissions were reset to null and every view fell back to defaults).
++      const res = await fetch('/api/auth/me', { credentials: 'same-origin' })
++      const json = await res.json().catch(() => ({}))
++      if (!res.ok) throw new Error(json?.error || 'Not authenticated')
++      setUser(json.data)
++      setPermissions(Array.isArray(json.permissions) ? json.permissions : null)
+     } catch {
+       setUser(null)
++      setPermissions(null)
+     } finally {
+       setLoading(false)
+     }
+diff --git a/src/lib/auth.ts b/src/lib/auth.ts
+index cf26270..5737505 100644
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -140,6 +140,9 @@ export async function requireUser(): Promise<SafeUser> {
+ 
+ export async function requirePermission(permission: string): Promise<SafeUser> {
+   const user = await requireUser()
++  // SUPER_ADMIN always has full access — a stale/legacy DB Role row must never
++  // be able to lock the super admin out of the system.
++  if (user.role === 'SUPER_ADMIN') return user
+   // Check DB-stored role permissions first (RBAC override)
+   let effectivePermissions: string[] | null = null
+   try {
+diff --git a/src/views/accounts/accounts-view.tsx b/src/views/accounts/accounts-view.tsx
+index 897480b..523b494 100644
+--- a/src/views/accounts/accounts-view.tsx
++++ b/src/views/accounts/accounts-view.tsx
+@@ -114,8 +114,8 @@ const TYPE_META: Record<AccountType, { label: string; color: string; bg: string
+ // Main view
+ // ============================================================
+ export function AccountsView() {
+-  const { user } = useAuth()
+-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ACCOUNTS)
++  const {user, permissions } = useAuth()
++  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ACCOUNTS, permissions)
+   const [tab, setTab] = React.useState('chart')
+ 
+   if (!canAccess) {
+diff --git a/src/views/assets/assets-view.tsx b/src/views/assets/assets-view.tsx
+index 58300b9..d3a1706 100644
+--- a/src/views/assets/assets-view.tsx
++++ b/src/views/assets/assets-view.tsx
+@@ -92,8 +92,8 @@ const STATUS_BADGES: Record<string, string> = {
+ // Main view
+ // ============================================================
+ export function AssetsView() {
+-  const { user } = useAuth()
+-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ASSETS)
++  const {user, permissions } = useAuth()
++  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ASSETS, permissions)
+ 
+   if (!canAccess) {
+     return (
+diff --git a/src/views/audit/audit-view.tsx b/src/views/audit/audit-view.tsx
+index db2c51b..6260447 100644
+--- a/src/views/audit/audit-view.tsx
++++ b/src/views/audit/audit-view.tsx
+@@ -122,8 +122,8 @@ const SEVERITY_BADGES: Record<string, string> = {
+ // Main view
+ // ============================================================
+ export function AuditView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_VIEW)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_VIEW, permissions)
+ 
+   if (!canView) {
+     return (
+@@ -666,8 +666,8 @@ function AnomaliesTab() {
+ // Tab 4: Sign-offs
+ // ============================================================
+ function SignoffTab() {
+-  const { user } = useAuth()
+-  const canSignoff = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_SIGNOFF)
++  const {user, permissions } = useAuth()
++  const canSignoff = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_SIGNOFF, permissions)
+   const [signoffs, setSignoffs] = React.useState<Signoff[]>([])
+   const [loading, setLoading] = React.useState(true)
+   const [showForm, setShowForm] = React.useState(false)
+diff --git a/src/views/categories/categories-view.tsx b/src/views/categories/categories-view.tsx
+index cf57070..88276c3 100644
+--- a/src/views/categories/categories-view.tsx
++++ b/src/views/categories/categories-view.tsx
+@@ -62,9 +62,9 @@ const tooltipStyle = {
+ }
+ 
+ export function CategoriesView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW)
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CATEGORIES_MANAGE)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW, permissions)
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CATEGORIES_MANAGE, permissions)
+   const [categories, setCategories] = React.useState<Category[]>([])
+   const [salesChart, setSalesChart] = React.useState<{ name: string; revenue: number }[]>([])
+   const [productsChart, setProductsChart] = React.useState<{ name: string; count: number }[]>([])
+diff --git a/src/views/customers/customer-ledger-view.tsx b/src/views/customers/customer-ledger-view.tsx
+index 84c8268..4eab13f 100644
+--- a/src/views/customers/customer-ledger-view.tsx
++++ b/src/views/customers/customer-ledger-view.tsx
+@@ -50,8 +50,8 @@ interface LedgerEntry {
+ }
+ 
+ export function CustomerLedgerView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW, permissions)
+ 
+   const [customers, setCustomers] = React.useState<Customer[]>([])
+   const [selectedCustomer, setSelectedCustomer] = React.useState<Customer | null>(null)
+diff --git a/src/views/customers/customers-view.tsx b/src/views/customers/customers-view.tsx
+index a54b797..21fce55 100644
+--- a/src/views/customers/customers-view.tsx
++++ b/src/views/customers/customers-view.tsx
+@@ -72,8 +72,8 @@ const TYPE_BADGES: Record<string, string> = {
+ }
+ 
+ export function CustomersView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW, permissions)
+   const [tab, setTab] = React.useState('all')
+   // Lift selected customer so cross-tab navigation works
+   const [selectedCustomerId, setSelectedCustomerId] = React.useState<string | null>(null)
+@@ -121,8 +121,8 @@ export function CustomersView() {
+ 
+ // ===== All Customers Tab =====
+ function AllCustomersTab({ onOpenLedger }: { onOpenLedger: (id: string) => void }) {
+-  const { user } = useAuth()
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_MANAGE)
++  const {user, permissions } = useAuth()
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_MANAGE, permissions)
+   const [customers, setCustomers] = React.useState<Customer[]>([])
+   const [loading, setLoading] = React.useState(true)
+   const [search, setSearch] = React.useState('')
+@@ -333,9 +333,9 @@ function AddCustomerDialog({ open, onOpenChange, onCreated }: {
+ 
+ // ===== Customer Ledger Tab =====
+ function LedgerTab({ initialCustomerId }: { initialCustomerId: string | null }) {
+-  const { user } = useAuth()
+-  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_LEDGER_VIEW)
+-  const canPay = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_PAYMENT)
++  const {user, permissions } = useAuth()
++  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_LEDGER_VIEW, permissions)
++  const canPay = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_PAYMENT, permissions)
+ 
+   const [customers, setCustomers] = React.useState<Customer[]>([])
+   const [selectedId, setSelectedId] = React.useState<string | null>(initialCustomerId)
+diff --git a/src/views/data/data-view.tsx b/src/views/data/data-view.tsx
+index b14baae..8dfc510 100644
+--- a/src/views/data/data-view.tsx
++++ b/src/views/data/data-view.tsx
+@@ -89,8 +89,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
+ // Main view
+ // ============================================================
+ export function DataView() {
+-  const { user } = useAuth()
+-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_DATA)
++  const {user, permissions } = useAuth()
++  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_DATA, permissions)
+ 
+   if (!canAccess) {
+     return (
+diff --git a/src/views/hr/hr-view.tsx b/src/views/hr/hr-view.tsx
+index 836dd77..eb3af86 100644
+--- a/src/views/hr/hr-view.tsx
++++ b/src/views/hr/hr-view.tsx
+@@ -120,8 +120,8 @@ const LEAVE_BADGES: Record<string, string> = {
+ // Main view
+ // ============================================================
+ export function HrView() {
+-  const { user } = useAuth()
+-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_HR)
++  const {user, permissions } = useAuth()
++  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_HR, permissions)
+ 
+   if (!canAccess) {
+     return (
+diff --git a/src/views/inventory/inventory-view.tsx b/src/views/inventory/inventory-view.tsx
+index 5da4c3b..560ffac 100644
+--- a/src/views/inventory/inventory-view.tsx
++++ b/src/views/inventory/inventory-view.tsx
+@@ -100,10 +100,10 @@ const TYPE_BADGES: Record<string, string> = {
+ const PAGE_SIZE = 20
+ 
+ export function InventoryView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_VIEW)
+-  const canStockIn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_STOCK_IN)
+-  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_VIEW, permissions)
++  const canStockIn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_STOCK_IN, permissions)
++  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW, permissions)
+   const [tab, setTab] = React.useState('list')
+ 
+   if (!canView) {
+diff --git a/src/views/inventory/product-ledger-view.tsx b/src/views/inventory/product-ledger-view.tsx
+index 05edbca..dfcf8c8 100644
+--- a/src/views/inventory/product-ledger-view.tsx
++++ b/src/views/inventory/product-ledger-view.tsx
+@@ -82,8 +82,8 @@ const TYPE_BADGES: Record<string, string> = {
+ const PAGE_SIZE = 20
+ 
+ export function ProductLedgerView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW, permissions)
+ 
+   const [products, setProducts] = React.useState<ProductRow[]>([])
+   const [loadingProducts, setLoadingProducts] = React.useState(true)
+diff --git a/src/views/pos/pos-view.tsx b/src/views/pos/pos-view.tsx
+index a4de6f7..e6f7fac 100644
+--- a/src/views/pos/pos-view.tsx
++++ b/src/views/pos/pos-view.tsx
+@@ -84,7 +84,7 @@ function getProductIcon(name: string) {
+ }
+ 
+ export function POSView() {
+-  const { user, logout } = useAuth()
++  const {user, logout, permissions } = useAuth()
+   const router = useRouter()
+   const {
+     cart, addToCart, updateCartQty, removeFromCart, clearCart,
+@@ -191,8 +191,8 @@ export function POSView() {
+     toast.success('Parked cart discarded')
+   }
+ 
+-  const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN)
+-  const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT)
++  const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN, permissions)
++  const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT, permissions)
+ 
+   React.useEffect(() => {
+     setLoadingProducts(true)
+diff --git a/src/views/pos/sales-view.tsx b/src/views/pos/sales-view.tsx
+index de47bb4..95300ed 100644
+--- a/src/views/pos/sales-view.tsx
++++ b/src/views/pos/sales-view.tsx
+@@ -112,9 +112,9 @@ function getProductIcon(name: string) {
+ const PAGE_SIZE = 20
+ 
+ export function SalesView() {
+-  const { user } = useAuth()
++  const {user, permissions } = useAuth()
+   const { setActiveView } = useAppStore()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES)
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
+ 
+   const [sales, setSales] = React.useState<SaleRow[]>([])
+   const [total, setTotal] = React.useState(0)
+@@ -132,7 +132,7 @@ export function SalesView() {
+   const [searchInput, setSearchInput] = React.useState('')
+   const [search, setSearch] = React.useState('')
+ 
+-  const canViewReturns = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS)
++  const canViewReturns = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS, permissions)
+ 
+   // Debounce search input
+   React.useEffect(() => {
+diff --git a/src/views/products/products-view.tsx b/src/views/products/products-view.tsx
+index a17ff11..cb34124 100644
+--- a/src/views/products/products-view.tsx
++++ b/src/views/products/products-view.tsx
+@@ -63,9 +63,9 @@ interface Category {
+ const PAGE_SIZE = 20
+ 
+ export function ProductsView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW)
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_MANAGE)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW, permissions)
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_MANAGE, permissions)
+   const [tab, setTab] = React.useState('all')
+   const [editId, setEditId] = React.useState<string | null>(null)
+ 
+diff --git a/src/views/purchases/purchases-view.tsx b/src/views/purchases/purchases-view.tsx
+index 44c7df5..a331c2e 100644
+--- a/src/views/purchases/purchases-view.tsx
++++ b/src/views/purchases/purchases-view.tsx
+@@ -82,9 +82,9 @@ const STATUS_BADGES: Record<string, string> = {
+ }
+ 
+ export function PurchasesView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_VIEW)
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_MANAGE)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_VIEW, permissions)
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_MANAGE, permissions)
+ 
+   const [purchases, setPurchases] = React.useState<Purchase[]>([])
+   const [loading, setLoading] = React.useState(true)
+diff --git a/src/views/rbac/rbac-view.tsx b/src/views/rbac/rbac-view.tsx
+index 42d7452..2756066 100644
+--- a/src/views/rbac/rbac-view.tsx
++++ b/src/views/rbac/rbac-view.tsx
+@@ -21,14 +21,14 @@ interface RoleData { id: string; name: string; permissions: string[]; isSystem:
+ 
+ const PERMISSION_GROUPS: { label: string; perms: { key: string; label: string }[] }[] = [
+   { label: 'POS & Sales', perms: [{key:'pos:scan',label:'Scan Items'},{key:'pos:checkout',label:'Checkout'},{key:'pos:returns',label:'Process Returns'},{key:'pos:receipt_print',label:'Print Receipts'},{key:'reports:sales',label:'View Sales History'}] },
+-  { label: 'Inventory', perms: [{key:'inventory:view',label:'View Inventory'},{key:'inventory:stock_in',label:'Stock In'},{key:'inventory:stock_out',label:'Stock Out'},{key:'inventory:ledger_view',label:'View Product Ledger'}] },
++  { label: 'Inventory', perms: [{key:'inventory:view',label:'View Inventory'},{key:'inventory:stock_in',label:'Stock In'},{key:'inventory:stock_out',label:'Stock Out'},{key:'inventory:adjust',label:'Adjust Stock'},{key:'inventory:ledger_view',label:'View Product Ledger'},{key:'inventory:stock_movements',label:'Stock Movements'},{key:'inventory:current_stock',label:'Current Stock'},{key:'inventory:transactions',label:'Inventory Transactions'}] },
+   { label: 'Catalogue', perms: [{key:'products:view',label:'View Products'},{key:'products:manage',label:'Manage Products'},{key:'categories:manage',label:'Manage Categories'}] },
+-  { label: 'Customers & Suppliers', perms: [{key:'customers:view',label:'View Customers'},{key:'customers:manage',label:'Manage Customers'},{key:'customers:payment',label:'Record Payments'},{key:'suppliers:view',label:'View Suppliers'},{key:'suppliers:manage',label:'Manage Suppliers'},{key:'suppliers:ledger_view',label:'View Supplier Ledger'}] },
++  { label: 'Customers & Suppliers', perms: [{key:'customers:view',label:'View Customers'},{key:'customers:manage',label:'Manage Customers'},{key:'customers:payment',label:'Record Payments'},{key:'customers:ledger_view',label:'View Customer Ledger'},{key:'suppliers:view',label:'View Suppliers'},{key:'suppliers:manage',label:'Manage Suppliers'},{key:'suppliers:ledger_view',label:'View Supplier Ledger'}] },
+   { label: 'Purchases', perms: [{key:'purchases:view',label:'View Purchases'},{key:'purchases:manage',label:'Manage Purchases'},{key:'purchases:approve',label:'Approve Purchases'}] },
+   { label: 'Reports', perms: [{key:'reports:revenue',label:'View Revenue'},{key:'reports:inventory',label:'View Inventory Reports'},{key:'reports:top_products',label:'View Top Products'}] },
+   { label: 'ERP Modules', perms: [{key:'erp:accounts',label:'Accounts'},{key:'erp:hr',label:'Human Resources'},{key:'erp:assets',label:'Assets'},{key:'erp:settings',label:'ERP Settings'},{key:'erp:data',label:'Data Management'}] },
+   { label: 'Audit', perms: [{key:'audit:view',label:'View Audit Trail'},{key:'audit:signoff',label:'Sign Off Periods'}] },
+-  { label: 'Administration', perms: [{key:'users:manage',label:'Manage Users'},{key:'company:settings',label:'Company Settings'}] },
++  { label: 'Administration', perms: [{key:'users:manage',label:'Manage Users'},{key:'roles:manage',label:'Manage Roles'},{key:'company:settings',label:'Company Settings'}] },
+ ]
+ 
+ const ROLE_BADGES: Record<string, string> = {
+@@ -39,8 +39,8 @@ const ROLE_BADGES: Record<string, string> = {
+ }
+ 
+ export function RbacView() {
+-  const { user } = useAuth()
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE)
++  const {user, permissions } = useAuth()
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE, permissions)
+   const [roles, setRoles] = React.useState<RoleData[]>([])
+   const [loading, setLoading] = React.useState(true)
+   const [showAdd, setShowAdd] = React.useState(false)
+diff --git a/src/views/receipt/receipt-view.tsx b/src/views/receipt/receipt-view.tsx
+index 6f5dc9e..52543ee 100644
+--- a/src/views/receipt/receipt-view.tsx
++++ b/src/views/receipt/receipt-view.tsx
+@@ -53,9 +53,9 @@ interface CompanyInfo {
+ }
+ 
+ export function ReceiptView() {
+-  const { user } = useAuth()
++  const {user, permissions } = useAuth()
+   const { setActiveView } = useAppStore()
+-  const canPrint = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RECEIPT_PRINT)
++  const canPrint = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RECEIPT_PRINT, permissions)
+ 
+   const [invoiceNumber, setInvoiceNumber] = React.useState('')
+   const [sale, setSale] = React.useState<SaleDetail | null>(null)
+diff --git a/src/views/reports/reports-view.tsx b/src/views/reports/reports-view.tsx
+index ec29cb3..d85d0ba 100644
+--- a/src/views/reports/reports-view.tsx
++++ b/src/views/reports/reports-view.tsx
+@@ -83,11 +83,11 @@ interface ReportsViewProps {
+ }
+ 
+ export function ReportsView({ initialTab }: ReportsViewProps) {
+-  const { user } = useAuth()
+-  const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES)
+-  const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE)
+-  const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY)
+-  const canTopProducts = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_TOP_PRODUCTS)
++  const {user, permissions } = useAuth()
++  const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
++  const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
++  const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY, permissions)
++  const canTopProducts = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_TOP_PRODUCTS, permissions)
+ 
+   const [tab, setTab] = React.useState(initialTab || 'sales')
+ 
+diff --git a/src/views/returns/returns-view.tsx b/src/views/returns/returns-view.tsx
+index 2741fb8..fdd8767 100644
+--- a/src/views/returns/returns-view.tsx
++++ b/src/views/returns/returns-view.tsx
+@@ -118,9 +118,9 @@ const tooltipStyle = {
+ }
+ 
+ export function ReturnsView() {
+-  const { user } = useAuth()
++  const {user, permissions } = useAuth()
+   const { setActiveView } = useAppStore()
+-  const canReturn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS)
++  const canReturn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS, permissions)
+ 
+   // 4-step process state
+   const [step, setStep] = React.useState<1 | 2 | 3 | 4>(1)
+diff --git a/src/views/revenue/revenue-view.tsx b/src/views/revenue/revenue-view.tsx
+index af84754..a2cb069 100644
+--- a/src/views/revenue/revenue-view.tsx
++++ b/src/views/revenue/revenue-view.tsx
+@@ -19,8 +19,8 @@ interface RevenueData { label: string; period: string; dateRange: { start: strin
+ const PERIODS = [{ value: 'today', label: 'Today' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: '2months', label: 'Last 2 months' }, { value: 'year', label: 'Last 12 months' }, { value: 'all', label: 'All time' }]
+ 
+ export function RevenueView() {
+-  const { user } = useAuth()
+-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE)
++  const {user, permissions } = useAuth()
++  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
+   const [period, setPeriod] = React.useState('year')
+   const [data, setData] = React.useState<RevenueData | null>(null)
+   const [loading, setLoading] = React.useState(true)
+diff --git a/src/views/settings/settings-view.tsx b/src/views/settings/settings-view.tsx
+index 6b22b57..3a4fbc0 100644
+--- a/src/views/settings/settings-view.tsx
++++ b/src/views/settings/settings-view.tsx
+@@ -47,8 +47,8 @@ const ACCENT_COLORS: { id: string; label: string; value: string }[] = [
+ ]
+ 
+ export function SettingsView() {
+-  const { user } = useAuth()
+-  const canCompany = hasPermission(user?.role || 'CASHIER', PERMISSIONS.COMPANY_SETTINGS)
++  const {user, permissions } = useAuth()
++  const canCompany = hasPermission(user?.role || 'CASHIER', PERMISSIONS.COMPANY_SETTINGS, permissions)
+   const [tab, setTab] = React.useState('company')
+ 
+   return (
+diff --git a/src/views/suppliers/suppliers-view.tsx b/src/views/suppliers/suppliers-view.tsx
+index 5542d7d..903faf7 100644
+--- a/src/views/suppliers/suppliers-view.tsx
++++ b/src/views/suppliers/suppliers-view.tsx
+@@ -55,9 +55,9 @@ const PAGE_SIZE = 20
+ const tooltipStyle = { backgroundColor: 'oklch(0.17 0.018 250)', border: '1px solid oklch(0.25 0.018 250)', borderRadius: '0.5rem', color: 'oklch(0.95 0.005 250)' }
+ 
+ export function SuppliersView() {
+-  const { user } = useAuth()
+-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_VIEW)
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_MANAGE)
++  const {user, permissions } = useAuth()
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_VIEW, permissions)
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_MANAGE, permissions)
+ 
+   const [suppliers, setSuppliers] = React.useState<Supplier[]>([])
+   const [supplyChart, setSupplyChart] = React.useState<{ name: string; value: number }[]>([])
+diff --git a/src/views/users/users-view.tsx b/src/views/users/users-view.tsx
+index 11edaf8..9f8b07e 100644
+--- a/src/views/users/users-view.tsx
++++ b/src/views/users/users-view.tsx
+@@ -47,6 +47,15 @@ interface UserRow {
+   createdAt: string
+ }
+ 
++interface RoleOption { name: string; isSystem: boolean; isCustom: boolean }
++
++const SYSTEM_ROLE_LABELS: Record<string, string> = {
++  SUPER_ADMIN: 'Super Admin',
++  ADMIN: 'Admin',
++  MANAGER: 'Manager',
++  CASHIER: 'Cashier',
++}
++
+ const ROLE_BADGES: Record<string, string> = {
+   SUPER_ADMIN: 'bg-rose-500/15 text-rose-500 border-rose-500/30',
+   ADMIN: 'bg-violet-500/15 text-violet-500 border-violet-500/30',
+@@ -55,10 +64,11 @@ const ROLE_BADGES: Record<string, string> = {
+ }
+ 
+ export function UsersView() {
+-  const { user } = useAuth()
+-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE)
++  const {user, permissions } = useAuth()
++  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE, permissions)
+   const [tab, setTab] = React.useState('all')
+   const [users, setUsers] = React.useState<UserRow[]>([])
++  const [roleOptions, setRoleOptions] = React.useState<RoleOption[]>([])
+   const [loading, setLoading] = React.useState(true)
+   const [search, setSearch] = React.useState('')
+   const [editing, setEditing] = React.useState<UserRow | null>(null)
+@@ -75,6 +85,15 @@ export function UsersView() {
+ 
+   React.useEffect(() => { fetch() }, [fetch])
+ 
++  // FIX: load every available role (system + custom RBAC roles) so the
++  // Add/Edit dialogs can actually assign roles created in the RBAC view.
++  React.useEffect(() => {
++    if (!canManage) return
++    api.get<Array<{ name: string; isSystem: boolean; isCustom: boolean }>>('/api/roles')
++      .then((roles) => setRoleOptions(roles.map((r) => ({ name: r.name, isSystem: r.isSystem, isCustom: r.isCustom }))))
++      .catch(() => { })
++  }, [canManage])
++
+   const filtered = React.useMemo(() => {
+     if (!search.trim()) return users
+     const q = search.toLowerCase()
+@@ -209,9 +228,10 @@ export function UsersView() {
+           {/* Edit dialog */}
+           <EditUserDialog
+             user={editing}
++            roles={roleOptions}
+             onOpenChange={(o) => !o && setEditing(null)}
+             onSaved={() => { setEditing(null); fetch() }}
+-          />
++ />
+ 
+           {/* Delete confirm (deactivate) */}
+           <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+@@ -245,7 +265,7 @@ export function UsersView() {
+         </TabsContent>
+ 
+         <TabsContent value="add">
+-          <AddUserTab onSaved={() => { setTab('all'); fetch() }} />
++          <AddUserTab roles={roleOptions} onSaved={() => { setTab('all'); fetch() }} />
+         </TabsContent>
+ 
+         <TabsContent value="reset">
+@@ -256,7 +276,7 @@ export function UsersView() {
+   )
+ }
+ 
+-function AddUserTab({ onSaved }: { onSaved: () => void }) {
++function AddUserTab({ roles, onSaved }: { roles: RoleOption[]; onSaved: () => void }) {
+   const [username, setUsername] = React.useState('')
+   const [email, setEmail] = React.useState('')
+   const [role, setRole] = React.useState<Role>('CASHIER')
+@@ -310,10 +330,15 @@ function AddUserTab({ onSaved }: { onSaved: () => void }) {
+             <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+               <SelectTrigger><SelectValue /></SelectTrigger>
+               <SelectContent>
+-                <SelectItem value="CASHIER">Cashier</SelectItem>
+-                <SelectItem value="MANAGER">Manager</SelectItem>
+-                <SelectItem value="ADMIN">Admin</SelectItem>
+-                <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
++                {roles.length === 0
++                  ? Object.entries(SYSTEM_ROLE_LABELS).map(([value, label]) => (
++                    <SelectItem key={value} value={value}>{label}</SelectItem>
++                  ))
++                  : roles.map((r) => (
++                    <SelectItem key={r.name} value={r.name}>
++                      {SYSTEM_ROLE_LABELS[r.name] || `${r.name.replace(/_/g, ' ')}${r.isCustom ? ' (custom)' : ''}`}
++                    </SelectItem>
++                  ))}
+               </SelectContent>
+             </Select>
+           </div>
+@@ -425,8 +450,9 @@ function ResetPasswordTab({ users, onSaved }: { users: UserRow[]; onSaved: () =>
+   )
+ }
+ 
+-function EditUserDialog({ user, onOpenChange, onSaved }: {
++function EditUserDialog({ user, roles, onOpenChange, onSaved }: {
+   user: UserRow | null
++  roles: RoleOption[]
+   onOpenChange: (v: boolean) => void
+   onSaved: () => void
+ }) {
+@@ -489,10 +515,15 @@ function EditUserDialog({ user, onOpenChange, onSaved }: {
+               <Select value={role} onValueChange={(v) => setRole(v as Role)}>
+                 <SelectTrigger><SelectValue /></SelectTrigger>
+                 <SelectContent>
+-                  <SelectItem value="CASHIER">Cashier</SelectItem>
+-                  <SelectItem value="MANAGER">Manager</SelectItem>
+-                  <SelectItem value="ADMIN">Admin</SelectItem>
+-                  <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
++                  {roles.length === 0
++                    ? Object.entries(SYSTEM_ROLE_LABELS).map(([value, label]) => (
++                      <SelectItem key={value} value={value}>{label}</SelectItem>
++                    ))
++                    : roles.map((r) => (
++                      <SelectItem key={r.name} value={r.name}>
++                        {SYSTEM_ROLE_LABELS[r.name] || `${r.name.replace(/_/g, ' ')}${r.isCustom ? ' (custom)' : ''}`}
++                      </SelectItem>
++                    ))}
+                 </SelectContent>
+               </Select>
+             </div>

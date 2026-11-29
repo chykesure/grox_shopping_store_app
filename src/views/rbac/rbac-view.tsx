@@ -21,14 +21,14 @@ interface RoleData { id: string; name: string; permissions: string[]; isSystem: 
 
 const PERMISSION_GROUPS: { label: string; perms: { key: string; label: string }[] }[] = [
   { label: 'POS & Sales', perms: [{key:'pos:scan',label:'Scan Items'},{key:'pos:checkout',label:'Checkout'},{key:'pos:returns',label:'Process Returns'},{key:'pos:receipt_print',label:'Print Receipts'},{key:'reports:sales',label:'View Sales History'}] },
-  { label: 'Inventory', perms: [{key:'inventory:view',label:'View Inventory'},{key:'inventory:stock_in',label:'Stock In'},{key:'inventory:stock_out',label:'Stock Out'},{key:'inventory:ledger_view',label:'View Product Ledger'}] },
+  { label: 'Inventory', perms: [{key:'inventory:view',label:'View Inventory'},{key:'inventory:stock_in',label:'Stock In'},{key:'inventory:stock_out',label:'Stock Out'},{key:'inventory:adjust',label:'Adjust Stock'},{key:'inventory:ledger_view',label:'View Product Ledger'},{key:'inventory:stock_movements',label:'Stock Movements'},{key:'inventory:current_stock',label:'Current Stock'},{key:'inventory:transactions',label:'Inventory Transactions'}] },
   { label: 'Catalogue', perms: [{key:'products:view',label:'View Products'},{key:'products:manage',label:'Manage Products'},{key:'categories:manage',label:'Manage Categories'}] },
-  { label: 'Customers & Suppliers', perms: [{key:'customers:view',label:'View Customers'},{key:'customers:manage',label:'Manage Customers'},{key:'customers:payment',label:'Record Payments'},{key:'suppliers:view',label:'View Suppliers'},{key:'suppliers:manage',label:'Manage Suppliers'},{key:'suppliers:ledger_view',label:'View Supplier Ledger'}] },
+  { label: 'Customers & Suppliers', perms: [{key:'customers:view',label:'View Customers'},{key:'customers:manage',label:'Manage Customers'},{key:'customers:payment',label:'Record Payments'},{key:'customers:ledger_view',label:'View Customer Ledger'},{key:'suppliers:view',label:'View Suppliers'},{key:'suppliers:manage',label:'Manage Suppliers'},{key:'suppliers:ledger_view',label:'View Supplier Ledger'}] },
   { label: 'Purchases', perms: [{key:'purchases:view',label:'View Purchases'},{key:'purchases:manage',label:'Manage Purchases'},{key:'purchases:approve',label:'Approve Purchases'}] },
   { label: 'Reports', perms: [{key:'reports:revenue',label:'View Revenue'},{key:'reports:inventory',label:'View Inventory Reports'},{key:'reports:top_products',label:'View Top Products'}] },
   { label: 'ERP Modules', perms: [{key:'erp:accounts',label:'Accounts'},{key:'erp:hr',label:'Human Resources'},{key:'erp:assets',label:'Assets'},{key:'erp:settings',label:'ERP Settings'},{key:'erp:data',label:'Data Management'}] },
   { label: 'Audit', perms: [{key:'audit:view',label:'View Audit Trail'},{key:'audit:signoff',label:'Sign Off Periods'}] },
-  { label: 'Administration', perms: [{key:'users:manage',label:'Manage Users'},{key:'company:settings',label:'Company Settings'}] },
+  { label: 'Administration', perms: [{key:'users:manage',label:'Manage Users'},{key:'roles:manage',label:'Manage Roles'},{key:'company:settings',label:'Company Settings'}] },
 ]
 
 const ROLE_BADGES: Record<string, string> = {
@@ -39,8 +39,8 @@ const ROLE_BADGES: Record<string, string> = {
 }
 
 export function RbacView() {
-  const { user } = useAuth()
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE)
+  const {user, permissions } = useAuth()
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.USERS_MANAGE, permissions)
   const [roles, setRoles] = React.useState<RoleData[]>([])
   const [loading, setLoading] = React.useState(true)
   const [showAdd, setShowAdd] = React.useState(false)

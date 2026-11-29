@@ -47,8 +47,8 @@ const ACCENT_COLORS: { id: string; label: string; value: string }[] = [
 ]
 
 export function SettingsView() {
-  const { user } = useAuth()
-  const canCompany = hasPermission(user?.role || 'CASHIER', PERMISSIONS.COMPANY_SETTINGS)
+  const {user, permissions } = useAuth()
+  const canCompany = hasPermission(user?.role || 'CASHIER', PERMISSIONS.COMPANY_SETTINGS, permissions)
   const [tab, setTab] = React.useState('company')
 
   return (

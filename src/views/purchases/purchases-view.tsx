@@ -82,9 +82,9 @@ const STATUS_BADGES: Record<string, string> = {
 }
 
 export function PurchasesView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_VIEW)
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_MANAGE)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_VIEW, permissions)
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PURCHASES_MANAGE, permissions)
 
   const [purchases, setPurchases] = React.useState<Purchase[]>([])
   const [loading, setLoading] = React.useState(true)

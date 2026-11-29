@@ -122,8 +122,8 @@ const SEVERITY_BADGES: Record<string, string> = {
 // Main view
 // ============================================================
 export function AuditView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_VIEW)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_VIEW, permissions)
 
   if (!canView) {
     return (
@@ -666,8 +666,8 @@ function AnomaliesTab() {
 // Tab 4: Sign-offs
 // ============================================================
 function SignoffTab() {
-  const { user } = useAuth()
-  const canSignoff = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_SIGNOFF)
+  const {user, permissions } = useAuth()
+  const canSignoff = hasPermission(user?.role || 'CASHIER', PERMISSIONS.AUDIT_SIGNOFF, permissions)
   const [signoffs, setSignoffs] = React.useState<Signoff[]>([])
   const [loading, setLoading] = React.useState(true)
   const [showForm, setShowForm] = React.useState(false)

@@ -114,8 +114,8 @@ const TYPE_META: Record<AccountType, { label: string; color: string; bg: string 
 // Main view
 // ============================================================
 export function AccountsView() {
-  const { user } = useAuth()
-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ACCOUNTS)
+  const {user, permissions } = useAuth()
+  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ACCOUNTS, permissions)
   const [tab, setTab] = React.useState('chart')
 
   if (!canAccess) {

@@ -55,9 +55,9 @@ const PAGE_SIZE = 20
 const tooltipStyle = { backgroundColor: 'oklch(0.17 0.018 250)', border: '1px solid oklch(0.25 0.018 250)', borderRadius: '0.5rem', color: 'oklch(0.95 0.005 250)' }
 
 export function SuppliersView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_VIEW)
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_MANAGE)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_VIEW, permissions)
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SUPPLIERS_MANAGE, permissions)
 
   const [suppliers, setSuppliers] = React.useState<Supplier[]>([])
   const [supplyChart, setSupplyChart] = React.useState<{ name: string; value: number }[]>([])

@@ -89,8 +89,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
 // Main view
 // ============================================================
 export function DataView() {
-  const { user } = useAuth()
-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_DATA)
+  const {user, permissions } = useAuth()
+  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_DATA, permissions)
 
   if (!canAccess) {
     return (

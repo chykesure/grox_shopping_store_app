@@ -72,8 +72,8 @@ const TYPE_BADGES: Record<string, string> = {
 }
 
 export function CustomersView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_VIEW, permissions)
   const [tab, setTab] = React.useState('all')
   // Lift selected customer so cross-tab navigation works
   const [selectedCustomerId, setSelectedCustomerId] = React.useState<string | null>(null)
@@ -121,8 +121,8 @@ export function CustomersView() {
 
 // ===== All Customers Tab =====
 function AllCustomersTab({ onOpenLedger }: { onOpenLedger: (id: string) => void }) {
-  const { user } = useAuth()
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_MANAGE)
+  const {user, permissions } = useAuth()
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_MANAGE, permissions)
   const [customers, setCustomers] = React.useState<Customer[]>([])
   const [loading, setLoading] = React.useState(true)
   const [search, setSearch] = React.useState('')
@@ -333,9 +333,9 @@ function AddCustomerDialog({ open, onOpenChange, onCreated }: {
 
 // ===== Customer Ledger Tab =====
 function LedgerTab({ initialCustomerId }: { initialCustomerId: string | null }) {
-  const { user } = useAuth()
-  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_LEDGER_VIEW)
-  const canPay = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_PAYMENT)
+  const {user, permissions } = useAuth()
+  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_LEDGER_VIEW, permissions)
+  const canPay = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CUSTOMERS_PAYMENT, permissions)
 
   const [customers, setCustomers] = React.useState<Customer[]>([])
   const [selectedId, setSelectedId] = React.useState<string | null>(initialCustomerId)

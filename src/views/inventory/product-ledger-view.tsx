@@ -82,8 +82,8 @@ const TYPE_BADGES: Record<string, string> = {
 const PAGE_SIZE = 20
 
 export function ProductLedgerView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW, permissions)
 
   const [products, setProducts] = React.useState<ProductRow[]>([])
   const [loadingProducts, setLoadingProducts] = React.useState(true)

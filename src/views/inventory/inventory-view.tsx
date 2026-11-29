@@ -100,10 +100,10 @@ const TYPE_BADGES: Record<string, string> = {
 const PAGE_SIZE = 20
 
 export function InventoryView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_VIEW)
-  const canStockIn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_STOCK_IN)
-  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_VIEW, permissions)
+  const canStockIn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_STOCK_IN, permissions)
+  const canViewLedger = hasPermission(user?.role || 'CASHIER', PERMISSIONS.INVENTORY_LEDGER_VIEW, permissions)
   const [tab, setTab] = React.useState('list')
 
   if (!canView) {

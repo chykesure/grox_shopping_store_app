@@ -7,6 +7,22 @@ import { PERMISSIONS } from '@/lib/constants'
 import { ok, created, fail, mapErr } from '@/lib/api'
 import type { Role, Status } from '@/lib/types'
 
+const SYSTEM_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER']
+
+/**
+ * FIX: the role whitelist used to be hardcoded to the 4 system roles, so roles
+ * created in the RBAC view could never be assigned to a user (the API rejected
+ * them with "Invalid role"). Now any role that exists as a DB Role row is valid.
+ */
+async function isValidRole(role: string): Promise<boolean> {
+  if (SYSTEM_ROLES.includes(role)) return true
+  try {
+    return Boolean(await db.role.findUnique({ where: { name: role } }))
+  } catch {
+    return false
+  }
+}
+
 function serialize(u: {
   id: string
   email: string
@@ -53,7 +69,7 @@ export async function POST(req: NextRequest) {
     if (!email || !username) return fail('Email and username are required', 400)
 
     const role = (body.role as string | undefined) || 'CASHIER'
-    if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'].includes(role)) {
+    if (!(await isValidRole(role))) {
       return fail('Invalid role', 400)
     }
 

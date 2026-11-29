@@ -140,6 +140,9 @@ export async function requireUser(): Promise<SafeUser> {
 
 export async function requirePermission(permission: string): Promise<SafeUser> {
   const user = await requireUser()
+  // SUPER_ADMIN always has full access — a stale/legacy DB Role row must never
+  // be able to lock the super admin out of the system.
+  if (user.role === 'SUPER_ADMIN') return user
   // Check DB-stored role permissions first (RBAC override)
   let effectivePermissions: string[] | null = null
   try {

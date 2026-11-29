@@ -120,8 +120,8 @@ const LEAVE_BADGES: Record<string, string> = {
 // Main view
 // ============================================================
 export function HrView() {
-  const { user } = useAuth()
-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_HR)
+  const {user, permissions } = useAuth()
+  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_HR, permissions)
 
   if (!canAccess) {
     return (

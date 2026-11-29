@@ -62,9 +62,9 @@ const tooltipStyle = {
 }
 
 export function CategoriesView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW)
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CATEGORIES_MANAGE)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW, permissions)
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.CATEGORIES_MANAGE, permissions)
   const [categories, setCategories] = React.useState<Category[]>([])
   const [salesChart, setSalesChart] = React.useState<{ name: string; revenue: number }[]>([])
   const [productsChart, setProductsChart] = React.useState<{ name: string; count: number }[]>([])

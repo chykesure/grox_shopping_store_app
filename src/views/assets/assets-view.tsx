@@ -92,8 +92,8 @@ const STATUS_BADGES: Record<string, string> = {
 // Main view
 // ============================================================
 export function AssetsView() {
-  const { user } = useAuth()
-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ASSETS)
+  const {user, permissions } = useAuth()
+  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.ERP_ASSETS, permissions)
 
   if (!canAccess) {
     return (

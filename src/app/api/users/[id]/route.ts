@@ -60,7 +60,12 @@ export async function PUT(req: NextRequest, { params }: Params) {
       data.username = body.username.trim()
     }
     if (typeof body.role === 'string') {
-      if (!['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER'].includes(body.role)) {
+      // FIX: accept any role that exists in the DB (RBAC custom roles), not
+      // just the 4 hardcoded system roles — custom roles used to be rejected.
+      const SYSTEM_ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'CASHIER']
+      const roleOk = SYSTEM_ROLES.includes(body.role) ||
+        Boolean(await db.role.findUnique({ where: { name: body.role } }).catch(() => null))
+      if (!roleOk) {
         return fail('Invalid role', 400)
       }
       data.role = body.role

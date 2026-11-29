@@ -83,11 +83,11 @@ interface ReportsViewProps {
 }
 
 export function ReportsView({ initialTab }: ReportsViewProps) {
-  const { user } = useAuth()
-  const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES)
-  const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE)
-  const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY)
-  const canTopProducts = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_TOP_PRODUCTS)
+  const {user, permissions } = useAuth()
+  const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
+  const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
+  const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY, permissions)
+  const canTopProducts = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_TOP_PRODUCTS, permissions)
 
   const [tab, setTab] = React.useState(initialTab || 'sales')
 

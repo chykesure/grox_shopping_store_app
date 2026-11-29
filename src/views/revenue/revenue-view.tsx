@@ -19,8 +19,8 @@ interface RevenueData { label: string; period: string; dateRange: { start: strin
 const PERIODS = [{ value: 'today', label: 'Today' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: '2months', label: 'Last 2 months' }, { value: 'year', label: 'Last 12 months' }, { value: 'all', label: 'All time' }]
 
 export function RevenueView() {
-  const { user } = useAuth()
-  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE)
+  const {user, permissions } = useAuth()
+  const canAccess = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
   const [period, setPeriod] = React.useState('year')
   const [data, setData] = React.useState<RevenueData | null>(null)
   const [loading, setLoading] = React.useState(true)

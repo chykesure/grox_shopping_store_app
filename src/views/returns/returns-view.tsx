@@ -118,9 +118,9 @@ const tooltipStyle = {
 }
 
 export function ReturnsView() {
-  const { user } = useAuth()
+  const {user, permissions } = useAuth()
   const { setActiveView } = useAppStore()
-  const canReturn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS)
+  const canReturn = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS, permissions)
 
   // 4-step process state
   const [step, setStep] = React.useState<1 | 2 | 3 | 4>(1)

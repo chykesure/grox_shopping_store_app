@@ -112,9 +112,9 @@ function getProductIcon(name: string) {
 const PAGE_SIZE = 20
 
 export function SalesView() {
-  const { user } = useAuth()
+  const {user, permissions } = useAuth()
   const { setActiveView } = useAppStore()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES)
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
 
   const [sales, setSales] = React.useState<SaleRow[]>([])
   const [total, setTotal] = React.useState(0)
@@ -132,7 +132,7 @@ export function SalesView() {
   const [searchInput, setSearchInput] = React.useState('')
   const [search, setSearch] = React.useState('')
 
-  const canViewReturns = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS)
+  const canViewReturns = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_RETURNS, permissions)
 
   // Debounce search input
   React.useEffect(() => {

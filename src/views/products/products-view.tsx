@@ -63,9 +63,9 @@ interface Category {
 const PAGE_SIZE = 20
 
 export function ProductsView() {
-  const { user } = useAuth()
-  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW)
-  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_MANAGE)
+  const {user, permissions } = useAuth()
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW, permissions)
+  const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_MANAGE, permissions)
   const [tab, setTab] = React.useState('all')
   const [editId, setEditId] = React.useState<string | null>(null)
 

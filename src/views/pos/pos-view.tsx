@@ -84,7 +84,7 @@ function getProductIcon(name: string) {
 }
 
 export function POSView() {
-  const { user, logout } = useAuth()
+  const {user, logout, permissions } = useAuth()
   const router = useRouter()
   const {
     cart, addToCart, updateCartQty, removeFromCart, clearCart,
@@ -191,8 +191,8 @@ export function POSView() {
     toast.success('Parked cart discarded')
   }
 
-  const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN)
-  const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT)
+  const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN, permissions)
+  const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT, permissions)
 
   React.useEffect(() => {
     setLoadingProducts(true)
