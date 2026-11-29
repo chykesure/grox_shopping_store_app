@@ -1,0 +1,619 @@
+[
+ {
+  "file": "00_User.json.gz",
+  "model": "User",
+  "table": "User",
+  "columns": [
+   "id",
+   "email",
+   "username",
+   "passwordHash",
+   "role",
+   "status",
+   "forcePasswordChange",
+   "lastLogin",
+   "fullName",
+   "phone",
+   "department",
+   "designation",
+   "hireDate",
+   "basicSalary",
+   "allowances",
+   "deductions",
+   "bankName",
+   "bankAccount",
+   "nextOfKin",
+   "nextOfKinPhone",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 7
+ },
+ {
+  "file": "01_Role.json.gz",
+  "model": "Role",
+  "table": "Role",
+  "columns": [
+   "id",
+   "name",
+   "permissions",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "02_Category.json.gz",
+  "model": "Category",
+  "table": "Category",
+  "columns": [
+   "id",
+   "name",
+   "description",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 13
+ },
+ {
+  "file": "03_Discount.json.gz",
+  "model": "Discount",
+  "table": "Discount",
+  "columns": [
+   "id",
+   "productId",
+   "percent",
+   "startDate",
+   "endDate",
+   "active",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "04_Stock.json.gz",
+  "model": "Stock",
+  "table": "Stock",
+  "columns": [
+   "id",
+   "productId",
+   "productName",
+   "sku",
+   "supplierId",
+   "quantity",
+   "stockBalance",
+   "costPrice",
+   "sellingPrice",
+   "wholesalePrice",
+   "location",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 1728
+ },
+ {
+  "file": "05_LedgerEntry.json.gz",
+  "model": "LedgerEntry",
+  "table": "LedgerEntry",
+  "columns": [
+   "id",
+   "productId",
+   "productName",
+   "sku",
+   "supplierId",
+   "type",
+   "quantityIn",
+   "quantityOut",
+   "balanceAfter",
+   "costPrice",
+   "sellingPrice",
+   "referenceType",
+   "referenceId",
+   "referenceNumber",
+   "note",
+   "recordedBy",
+   "recordedByName",
+   "createdAt"
+  ],
+  "count": 54553
+ },
+ {
+  "file": "06_Sale.json.gz",
+  "model": "Sale",
+  "table": "Sale",
+  "columns": [
+   "id",
+   "invoiceNumber",
+   "items",
+   "subtotal",
+   "discount",
+   "total",
+   "paymentMode",
+   "customerId",
+   "customerName",
+   "cashierId",
+   "cashierName",
+   "status",
+   "note",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 20160
+ },
+ {
+  "file": "07_SalesReturn.json.gz",
+  "model": "SalesReturn",
+  "table": "SalesReturn",
+  "columns": [
+   "id",
+   "saleId",
+   "invoiceNumber",
+   "items",
+   "totalRefund",
+   "refundMethod",
+   "processedById",
+   "processedByName",
+   "reason",
+   "createdAt"
+  ],
+  "count": 69
+ },
+ {
+  "file": "08_Customer.json.gz",
+  "model": "Customer",
+  "table": "Customer",
+  "columns": [
+   "id",
+   "name",
+   "phone",
+   "email",
+   "address",
+   "city",
+   "passwordHash",
+   "openingBalance",
+   "currentBalance",
+   "creditLimit",
+   "loyaltyPoints",
+   "tier",
+   "isActive",
+   "notes",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "09_OnlineOrder.json.gz",
+  "model": "OnlineOrder",
+  "table": "OnlineOrder",
+  "columns": [
+   "id",
+   "orderNumber",
+   "customerId",
+   "customerName",
+   "customerPhone",
+   "customerEmail",
+   "deliveryAddress",
+   "items",
+   "subtotal",
+   "deliveryFee",
+   "total",
+   "status",
+   "paymentMethod",
+   "paymentRef",
+   "paymentConfirmedAt",
+   "saleId",
+   "note",
+   "paidAt",
+   "processedAt",
+   "shippedAt",
+   "deliveredAt",
+   "cancelledAt",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "10_OrderTracking.json.gz",
+  "model": "OrderTracking",
+  "table": "OrderTracking",
+  "columns": [
+   "id",
+   "orderId",
+   "status",
+   "note",
+   "updatedBy",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "11_CustomerLedgerEntry.json.gz",
+  "model": "CustomerLedgerEntry",
+  "table": "CustomerLedgerEntry",
+  "columns": [
+   "id",
+   "customerId",
+   "customerName",
+   "type",
+   "description",
+   "reference",
+   "referenceId",
+   "debit",
+   "credit",
+   "balanceAfter",
+   "recordedById",
+   "recordedByName",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "12_Supplier.json.gz",
+  "model": "Supplier",
+  "table": "Supplier",
+  "columns": [
+   "id",
+   "name",
+   "email",
+   "phone",
+   "address",
+   "openingBalance",
+   "currentBalance",
+   "isActive",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 59
+ },
+ {
+  "file": "13_SupplierLedgerEntry.json.gz",
+  "model": "SupplierLedgerEntry",
+  "table": "SupplierLedgerEntry",
+  "columns": [
+   "id",
+   "supplierId",
+   "supplierName",
+   "type",
+   "description",
+   "reference",
+   "referenceId",
+   "debit",
+   "credit",
+   "balanceAfter",
+   "recordedById",
+   "recordedByName",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "14_Purchase.json.gz",
+  "model": "Purchase",
+  "table": "Purchase",
+  "columns": [
+   "id",
+   "reference",
+   "supplierId",
+   "supplierName",
+   "items",
+   "total",
+   "status",
+   "note",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "15_Approval.json.gz",
+  "model": "Approval",
+  "table": "Approval",
+  "columns": [
+   "id",
+   "order",
+   "supplierId",
+   "supplierName",
+   "requestedBy",
+   "status",
+   "note",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "16_Counter.json.gz",
+  "model": "Counter",
+  "table": "Counter",
+  "columns": [
+   "id",
+   "key",
+   "seq"
+  ],
+  "count": 1
+ },
+ {
+  "file": "17_Company.json.gz",
+  "model": "Company",
+  "table": "Company",
+  "columns": [
+   "id",
+   "name",
+   "address",
+   "phone",
+   "email",
+   "logo",
+   "currency",
+   "currencySymbol",
+   "taxRate",
+   "receiptFooter",
+   "discountEnabled",
+   "discountRate",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 1
+ },
+ {
+  "file": "18_Account.json.gz",
+  "model": "Account",
+  "table": "Account",
+  "columns": [
+   "id",
+   "code",
+   "name",
+   "type",
+   "subtype",
+   "openingBalance",
+   "currentBalance",
+   "isActive",
+   "isSystem",
+   "description",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "19_JournalEntry.json.gz",
+  "model": "JournalEntry",
+  "table": "JournalEntry",
+  "columns": [
+   "id",
+   "entryNumber",
+   "reference",
+   "description",
+   "totalDebit",
+   "totalCredit",
+   "status",
+   "lines",
+   "postedById",
+   "postedByName",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "20_Department.json.gz",
+  "model": "Department",
+  "table": "Department",
+  "columns": [
+   "id",
+   "name",
+   "description",
+   "headName",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "21_Employee.json.gz",
+  "model": "Employee",
+  "table": "Employee",
+  "columns": [
+   "id",
+   "employeeNo",
+   "firstName",
+   "lastName",
+   "fullName",
+   "email",
+   "phone",
+   "departmentId",
+   "department",
+   "designation",
+   "status",
+   "basicSalary",
+   "allowances",
+   "deductions",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "22_PayrollRecord.json.gz",
+  "model": "PayrollRecord",
+  "table": "PayrollRecord",
+  "columns": [
+   "id",
+   "employeeId",
+   "employeeName",
+   "employeeNo",
+   "payPeriod",
+   "basicSalary",
+   "allowances",
+   "deductions",
+   "netPay",
+   "status",
+   "paidDate",
+   "processedById",
+   "processedByName",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "23_LeaveRequest.json.gz",
+  "model": "LeaveRequest",
+  "table": "LeaveRequest",
+  "columns": [
+   "id",
+   "employeeId",
+   "employeeName",
+   "leaveType",
+   "startDate",
+   "endDate",
+   "days",
+   "reason",
+   "status",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "24_Attendance.json.gz",
+  "model": "Attendance",
+  "table": "Attendance",
+  "columns": [
+   "id",
+   "employeeId",
+   "employeeName",
+   "date",
+   "checkIn",
+   "checkOut",
+   "status",
+   "workHours",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "25_AssetCategory.json.gz",
+  "model": "AssetCategory",
+  "table": "AssetCategory",
+  "columns": [
+   "id",
+   "name",
+   "description",
+   "usefulLife",
+   "depreciationMethod",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "26_Asset.json.gz",
+  "model": "Asset",
+  "table": "Asset",
+  "columns": [
+   "id",
+   "assetTag",
+   "name",
+   "categoryId",
+   "categoryName",
+   "description",
+   "serialNumber",
+   "location",
+   "assignedTo",
+   "purchaseDate",
+   "purchaseCost",
+   "currentValue",
+   "salvageValue",
+   "usefulLife",
+   "status",
+   "condition",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "27_AssetLog.json.gz",
+  "model": "AssetLog",
+  "table": "AssetLog",
+  "columns": [
+   "id",
+   "assetId",
+   "assetName",
+   "assetTag",
+   "eventType",
+   "amount",
+   "description",
+   "recordedById",
+   "recordedByName",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "28_AuditSignoff.json.gz",
+  "model": "AuditSignoff",
+  "table": "AuditSignoff",
+  "columns": [
+   "id",
+   "period",
+   "periodLabel",
+   "periodStart",
+   "periodEnd",
+   "status",
+   "summary",
+   "transactionCount",
+   "totalValue",
+   "anomalyCount",
+   "auditorId",
+   "auditorName",
+   "signedAt",
+   "createdAt"
+  ],
+  "count": 0
+ },
+ {
+  "file": "29_Product.json.gz",
+  "model": "Product",
+  "table": "Product",
+  "columns": [
+   "id",
+   "name",
+   "sku",
+   "barcode",
+   "categoryId",
+   "costPrice",
+   "markup",
+   "sellingPrice",
+   "wholesalePrice",
+   "wholesalePackSize",
+   "image",
+   "minQty",
+   "maxQty",
+   "expiryDate",
+   "description",
+   "isActive",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 1735
+ },
+ {
+  "file": "30_StockMovement.json.gz",
+  "model": "StockMovement",
+  "table": "stockmovements",
+  "columns": [
+   "id",
+   "productId",
+   "type",
+   "quantity",
+   "reason",
+   "balanceAfter",
+   "recordedBy",
+   "reference",
+   "createdAt",
+   "updatedAt"
+  ],
+  "count": 51
+ }
+]
