@@ -1,0 +1,180 @@
+diff --git a/src/app/api/products/route.ts b/src/app/api/products/route.ts
+index 5ad056c..4819b52 100644
+--- a/src/app/api/products/route.ts
++++ b/src/app/api/products/route.ts
+@@ -38,6 +38,20 @@ interface ProductRow {
+   updatedAt: Date
+ }
+ 
++// Search typed the way cashiers actually type: "MILK", "milk 350", "peak mil"…
++// Split into lowercase tokens — every word typed must match somewhere.
++function searchTokens(search: string): string[] {
++  return search.toLowerCase().split(/\s+/).filter(Boolean)
++}
++
++// Everything a product can be found by: name, SKU, barcode and category name
++function productHaystack(
++  p: Pick<ProductRow, 'name' | 'sku' | 'barcode'>,
++  categoryName: string,
++): string {
++  return `${p.name} ${p.sku} ${p.barcode ?? ''} ${categoryName}`.toLowerCase()
++}
++
+ function serialize(p: ProductRow, s: StockMini | undefined) {
+   return {
+     id: p.id,
+@@ -75,22 +89,7 @@ export async function GET(req: NextRequest) {
+     const search = searchParams.get('search')?.trim() || ''
+     const categoryId = searchParams.get('categoryId') || undefined
+     const includeInactive = searchParams.get('includeInactive') === 'true'
+-
+-        const where: { AND?: Array<Record<string, unknown>> } = {}
+-    const filters: Array<Record<string, unknown>> = []
+-    if (search) {
+-      filters.push({
+-        OR: [
+-          { name: { contains: search } },
+-          { sku: { contains: search } },
+-          { barcode: { contains: search } },
+-        ],
+-      })
+-    }
+-    if (categoryId) filters.push({ categoryId })
+-    if (!includeInactive) filters.push({ isActive: true })
+-    if (filters.length > 0) where.AND = filters
+-    const prismaWhere = where.AND ? (where as Record<string, unknown>) : undefined
++    const tokens = searchTokens(search)
+ 
+     // ---- Pagination (optional) ----
+     // When 'page' is provided, return a paginated envelope:
+@@ -102,21 +101,76 @@ export async function GET(req: NextRequest) {
+     const usePagination = pageParam !== null
+     const page = Math.max(parseInt(pageParam || '1', 10) || 1, 1)
+ 
+-    if (usePagination) {
+-      const [products, total, stocks] = await Promise.all([
+-        db.product.findMany({
+-          where: prismaWhere,
+-          orderBy: { name: 'asc' },
+-          skip: (page - 1) * limit,
+-          take: limit,
+-        }),
+-        db.product.count({ where: prismaWhere }),
++    // Base filters (everything EXCEPT the text search)
++    const filters: Array<Record<string, unknown>> = []
++    if (categoryId) filters.push({ categoryId })
++    if (!includeInactive) filters.push({ isActive: true })
++    const prismaWhere = filters.length > 0 ? ({ AND: filters } as Record<string, unknown>) : undefined
++
++    if (tokens.length === 0) {
++      // ---- No search text: efficient SQL paths (unchanged behavior) ----
++      if (usePagination) {
++        const [products, total, stocks] = await Promise.all([
++          db.product.findMany({
++            where: prismaWhere,
++            orderBy: { name: 'asc' },
++            skip: (page - 1) * limit,
++            take: limit,
++          }),
++          db.product.count({ where: prismaWhere }),
++          db.stock.findMany(),
++        ])
++        const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
++        const totalPages = Math.max(1, Math.ceil(total / limit))
++        return ok({
++          items: products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
++          total,
++          page,
++          limit,
++          totalPages,
++        })
++      }
++
++      const [products, stocks] = await Promise.all([
++        db.product.findMany({ where: prismaWhere, orderBy: { name: 'asc' } }),
+         db.stock.findMany(),
+       ])
+       const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
++      return ok(products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))))
++    }
++
++    // ---- Fuzzy search path ----
++    // Cashier-friendly matching: case-insensitive ("MILK" = "milk"), any
++    // fragment of the name ("mil" finds "Peak Milk 350ml"), several words in
++    // ANY order ("milk peak" works too), and it also matches the CATEGORY
++    // name (typing "drinks" lists every drink). Every whitespace-separated
++    // word must appear somewhere in name / sku / barcode / category name.
++    // Matching runs in JS after a broad fetch so results are IDENTICAL on
++    // SQLite (local desktop) and PostgreSQL/Supabase — on Postgres a plain
++    // Prisma `contains` is case-sensitive, while on SQLite `mode:
++    // 'insensitive'` is unsupported, so doing it here avoids both traps.
++    const [allProducts, stocks, categories] = await Promise.all([
++      db.product.findMany({ where: prismaWhere, orderBy: { name: 'asc' } }),
++      db.stock.findMany(),
++      db.category.findMany(),
++    ])
++    const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
++    const catNames = new Map(categories.map((c) => [c.id, c.name]))
++    const matched = allProducts.filter((p) => {
++      const hay = productHaystack(
++        p as unknown as ProductRow,
++        p.categoryId ? catNames.get(p.categoryId) || '' : '',
++      )
++      return tokens.every((t) => hay.includes(t))
++    })
++
++    if (usePagination) {
++      const total = matched.length
+       const totalPages = Math.max(1, Math.ceil(total / limit))
+       return ok({
+-        items: products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
++        items: matched
++          .slice((page - 1) * limit, page * limit)
++          .map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
+         total,
+         page,
+         limit,
+@@ -124,17 +178,7 @@ export async function GET(req: NextRequest) {
+       })
+     }
+ 
+-    // Flat array (backward compatible — no pagination)
+-    const [products, stocks] = await Promise.all([
+-      db.product.findMany({
+-        where: prismaWhere,
+-        orderBy: { name: 'asc' },
+-      }),
+-      db.stock.findMany(),
+-    ])
+-    const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
+-
+-    return ok(products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))))
++    return ok(matched.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))))
+   } catch (e) {
+     return mapErr(e)
+   }
+diff --git a/src/views/pos/pos-view.tsx b/src/views/pos/pos-view.tsx
+index e6f7fac..fd522a2 100644
+--- a/src/views/pos/pos-view.tsx
++++ b/src/views/pos/pos-view.tsx
+@@ -313,12 +313,14 @@ export function POSView() {
+       return
+     }
+ 
+-    // 2) Partial matches (manual typing or partial barcode)
+-    const results = productCache.filter(p =>
+-      p.sku?.toLowerCase().includes(q) ||
+-      p.barcode?.toLowerCase().includes(q) ||
+-      p.name?.toLowerCase().includes(q)
+-    )
++    // 2) Partial matches (manual typing or partial barcode). Case-insensitive
++    //    and token-based: every word typed must appear in the name, SKU or
++    //    barcode, so "peak milk" finds "Peak Milk 350ml" in any letter case.
++    const tokens = q.split(/\s+/).filter(Boolean)
++    const results = productCache.filter(p => {
++      const hay = `${p.name ?? ''} ${p.sku ?? ''} ${p.barcode ?? ''}`.toLowerCase()
++      return tokens.every(t => hay.includes(t))
++    })
+     if (results.length === 1) {
+       resolveProductAdd(results[0], viaScanner)
+       if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)

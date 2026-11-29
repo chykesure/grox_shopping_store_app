@@ -313,12 +313,14 @@ export function POSView() {
       return
     }
 
-    // 2) Partial matches (manual typing or partial barcode)
-    const results = productCache.filter(p =>
-      p.sku?.toLowerCase().includes(q) ||
-      p.barcode?.toLowerCase().includes(q) ||
-      p.name?.toLowerCase().includes(q)
-    )
+    // 2) Partial matches (manual typing or partial barcode). Case-insensitive
+    //    and token-based: every word typed must appear in the name, SKU or
+    //    barcode, so "peak milk" finds "Peak Milk 350ml" in any letter case.
+    const tokens = q.split(/\s+/).filter(Boolean)
+    const results = productCache.filter(p => {
+      const hay = `${p.name ?? ''} ${p.sku ?? ''} ${p.barcode ?? ''}`.toLowerCase()
+      return tokens.every(t => hay.includes(t))
+    })
     if (results.length === 1) {
       resolveProductAdd(results[0], viaScanner)
       if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)
