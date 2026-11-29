@@ -9,7 +9,7 @@ import {
   BarChart3, Download, FileSpreadsheet, TrendingUp, TrendingDown,
   Package, DollarSign, Wallet, Percent, AlertCircle, Loader2,
   Calendar, CalendarDays, CalendarRange, CalendarClock, Sun, Users,
-  Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ArrowUp, ArrowDown,
+  Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown,
   Eye, Receipt as ReceiptIcon, Info, Filter, Search,
 } from 'lucide-react'
 import {
@@ -136,23 +136,42 @@ export function ReportsView({ initialTab }: ReportsViewProps) {
   )
 }
 
+// Rows-per-page choices for the sales table — the cashier picks one in the
+// table footer and it is remembered across visits (localStorage).
+const PAGE_SIZES = [10, 50, 100, 200, 500, 1000]
+const PAGE_SIZE_KEY = 'grox-reports-page-size'
+
 // ===== Sales Report =====
 // Dashboard-style summary cards (Today / This Week / This Month / Selected
-// range), a per-cashier filter + breakdown, and the FULL sales table for the
-// chosen range — no pagination. Rows come from /api/sales?rowsOnly=1 (every
-// matching sale, no items JSON parsing); the detail drawer fetches items on
-// click from /api/sales/[invoiceNumber]. Card totals use ?summaryOnly=1 (fast
-// SQL aggregates) and the cashier dropdown uses ?cashierBreakdown=1.
+// range), a per-cashier filter + breakdown, and the PAGINATED sales table.
+// Page size is user-defined (10 / 50 / 100 / 200 / 500 / 1000) and only the
+// visible slice is fetched per request, so even multi-year ranges stay
+// responsive. Rows come from /api/sales?rowsOnly=1&page=N&pageSize=M (light
+// rows — no items JSON); the detail drawer fetches items on click from
+// /api/sales/[invoiceNumber]. Card totals use ?summaryOnly=1 (fast SQL
+// aggregates) and the cashier dropdown uses ?cashierBreakdown=1. The search
+// box is debounced and resolved server-side, case-insensitively on both
+// SQLite and PostgreSQL.
 function SalesReportTab() {
-  const [sales, setSales] = React.useState<SaleRow[]>([])
+  const [sales, setSales] = React.useState<SaleRow[]>([]) // current page only
+  const [rowsTotal, setRowsTotal] = React.useState(0) // rows matching filters (after search)
+  const [page, setPage] = React.useState(1)
+  const [pageSize, setPageSize] = React.useState<number>(() => {
+    // Remember the cashier's preferred page size across visits (SSR-safe).
+    if (typeof window === 'undefined') return 50
+    const saved = Number(window.localStorage.getItem(PAGE_SIZE_KEY))
+    return PAGE_SIZES.includes(saved) ? saved : 50
+  })
   const [rangeStats, setRangeStats] = React.useState<Summary | null>(null)
   const [cardStats, setCardStats] = React.useState<{
     today: Summary | null
     week: Summary | null
     month: Summary | null
   }>({ today: null, week: null, month: null })
+  const [cardsLoading, setCardsLoading] = React.useState(true)
   const [cashiers, setCashiers] = React.useState<CashierBreakdownRow[]>([])
   const [loading, setLoading] = React.useState(true)
+  const [exporting, setExporting] = React.useState(false)
   const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
   const [detailLoading, setDetailLoading] = React.useState(false)
   const [reloadTick, setReloadTick] = React.useState(0)
@@ -162,7 +181,10 @@ function SalesReportTab() {
   const [endDate, setEndDate] = React.useState('')
   const [paymentMode, setPaymentMode] = React.useState<string>('ALL')
   const [cashierName, setCashierName] = React.useState<string>('ALL')
+  // `search` is what the user types; `appliedSearch` is the debounced copy the
+  // table actually queries with — typing must not fire a request per keystroke.
   const [search, setSearch] = React.useState('')
+  const [appliedSearch, setAppliedSearch] = React.useState('')
 
   // ---- Local-time date helpers (the API parses YYYY-MM-DD as LOCAL midnight)
   const localDateStr = (d: Date) =>
@@ -178,14 +200,31 @@ function SalesReportTab() {
   const WEEK_START = localDateStr(startOfWeekMonday(now))
   const MONTH_START = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1))
 
-  // Load everything the tab needs in one pass, in parallel:
-  //   rowsOnly=1       -> ALL matching sales (no pagination, no items parsing)
-  //   summaryOnly=1    -> fast SQL totals for the Today / Week / Month cards
-  //   cashierBreakdown -> per-cashier totals + the cashier filter dropdown
+  // Debounce the search box: 350ms after typing stops, apply it to the query
+  // (typing must not fire a request per keystroke).
+  React.useEffect(() => {
+    const t = setTimeout(() => {
+      setAppliedSearch(search.trim())
+      setPage(1)
+    }, 350)
+    return () => clearTimeout(t)
+  }, [search])
+
+  // Remember the chosen page size
+  React.useEffect(() => {
+    try { window.localStorage.setItem(PAGE_SIZE_KEY, String(pageSize)) } catch { /* storage unavailable */ }
+  }, [pageSize])
+
+  const totalPages = Math.max(1, Math.ceil(rowsTotal / pageSize))
+
+  // Effect A — summary cards + cashier breakdown. Cheap SQL aggregates: they
+  // do NOT refetch when you flip pages. The Selected Range card uses
+  // summaryOnly=1 with the SAME filters as the table (cashier included), so
+  // the card total and the table always agree.
   React.useEffect(() => {
     let cancelled = false
     async function load() {
-      setLoading(true)
+      setCardsLoading(true)
       const base: Record<string, string> = {}
       if (startDate) base.startDate = startDate
       if (endDate) base.endDate = endDate
@@ -194,25 +233,53 @@ function SalesReportTab() {
       // Breakdown always lists every cashier, so the dropdown stays complete
       const breakdownQ: Record<string, string> = { ...base }
       delete breakdownQ.cashierName
-
       try {
-        const [rowsRes, todayRes, weekRes, monthRes, cashierRes] = await Promise.all([
-          api.get<{ items: SaleRow[]; total: number; truncated: boolean; stats: Summary }>('/api/sales', {
-            query: { ...base, rowsOnly: '1' },
-          }),
+        const [todayRes, weekRes, monthRes, rangeRes, cashierRes] = await Promise.all([
           api.get<Summary>('/api/sales', { query: { startDate: TODAY, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
           api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
           api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { ...base, summaryOnly: '1', ...cashierFilter } }),
           api.get<{ cashiers: CashierBreakdownRow[] }>('/api/sales', { query: { ...breakdownQ, cashierBreakdown: '1' } }),
         ])
         if (cancelled) return
-        setSales(rowsRes.items || [])
-        setRangeStats(rowsRes.stats || null)
         setCardStats({ today: todayRes, week: weekRes, month: monthRes })
+        setRangeStats(rangeRes)
         setCashiers(cashierRes.cashiers || [])
-        if (rowsRes.truncated) {
-          toast.info('Very large range — showing the 50,000 newest sales. Pick a narrower date range to see the rest.')
+      } catch {
+        // toast handled by fetcher
+      } finally {
+        if (!cancelled) setCardsLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [startDate, endDate, paymentMode, cashierName, reloadTick, TODAY, WEEK_START, MONTH_START])
+
+  // Effect B — the visible page of rows only. Filters (dates / payment /
+  // cashier / search) and page size always reset the page to 1, so a change
+  // here is a real page fetch. The cashier filter is applied to the TABLE too
+  // (it used to only affect the summary cards).
+  React.useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      const q: Record<string, string> = { rowsOnly: '1', page: String(page), pageSize: String(pageSize) }
+      if (startDate) q.startDate = startDate
+      if (endDate) q.endDate = endDate
+      if (paymentMode && paymentMode !== 'ALL') q.paymentMode = paymentMode
+      if (cashierName && cashierName !== 'ALL') q.cashierName = cashierName
+      if (appliedSearch) q.search = appliedSearch
+      try {
+        const res = await api.get<{ items: SaleRow[]; total: number; page: number; pageSize: number }>('/api/sales', { query: q })
+        if (cancelled) return
+        // If the data shrank under us (a return/void), the current page may
+        // now be past the end — snap back to page 1 instead of showing empty.
+        if ((res.items || []).length === 0 && (res.total || 0) > 0 && page > 1) {
+          setPage(1)
+          return
         }
+        setSales(res.items || [])
+        setRowsTotal(res.total || 0)
       } catch {
         // toast handled by fetcher
       } finally {
@@ -221,19 +288,7 @@ function SalesReportTab() {
     }
     load()
     return () => { cancelled = true }
-  }, [startDate, endDate, paymentMode, cashierName, reloadTick, TODAY, WEEK_START, MONTH_START])
-
-  // Client-side search filter (invoice number / customer / cashier)
-  const filtered = React.useMemo(() => {
-    if (!search.trim()) return sales
-    const q = search.toLowerCase()
-    return sales.filter(
-      (s) =>
-        s.invoiceNumber.toLowerCase().includes(q) ||
-        (s.customerName || '').toLowerCase().includes(q) ||
-        (s.cashierName || '').toLowerCase().includes(q),
-    )
-  }, [sales, search])
+  }, [startDate, endDate, paymentMode, cashierName, appliedSearch, page, pageSize, reloadTick])
 
   // Card labels show which cashier the numbers belong to
   const cashierSuffix = cashierName && cashierName !== 'ALL' ? ` · ${cashierName}` : ''
@@ -252,30 +307,48 @@ function SalesReportTab() {
     }
   }
 
-  function exportCSV() {
-    const headers = ['Invoice', 'Date', 'Customer', 'Cashier', 'Subtotal', 'Discount', 'Total', 'Payment', 'Status']
-    const rows = filtered.map((s) => [
-      s.invoiceNumber,
-      new Date(s.createdAt).toISOString(),
-      s.customerName || 'Walk-in',
-      s.cashierName || '',
-      s.subtotal.toFixed(2),
-      s.discount.toFixed(2),
-      s.total.toFixed(2),
-      s.paymentMode,
-      s.status,
-    ])
-    const csv = [headers, ...rows]
-      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n')
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `grox-sales-report-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
-    toast.success(`Exported ${rows.length} sale(s) to CSV`)
+  // Export EVERY sale matching the current filters + search — not just the
+  // visible page. One extra request with a big page size: rows are light (no
+  // items JSON), so even the full 20k-row history is a quick one-off fetch.
+  async function exportCSV() {
+    setExporting(true)
+    try {
+      const q: Record<string, string> = { rowsOnly: '1', page: '1', pageSize: '50000' }
+      if (startDate) q.startDate = startDate
+      if (endDate) q.endDate = endDate
+      if (paymentMode && paymentMode !== 'ALL') q.paymentMode = paymentMode
+      if (cashierName && cashierName !== 'ALL') q.cashierName = cashierName
+      if (appliedSearch) q.search = appliedSearch
+      const res = await api.get<{ items: SaleRow[] }>('/api/sales', { query: q })
+      const all = res.items || []
+      const headers = ['Invoice', 'Date', 'Customer', 'Cashier', 'Subtotal', 'Discount', 'Total', 'Payment', 'Status']
+      const rows = all.map((s) => [
+        s.invoiceNumber,
+        new Date(s.createdAt).toISOString(),
+        s.customerName || 'Walk-in',
+        s.cashierName || '',
+        s.subtotal.toFixed(2),
+        s.discount.toFixed(2),
+        s.total.toFixed(2),
+        s.paymentMode,
+        s.status,
+      ])
+      const csv = [headers, ...rows]
+        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+        .join('\n')
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `grox-sales-report-${new Date().toISOString().slice(0, 10)}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success(`Exported ${rows.length} sale(s) to CSV`)
+    } catch {
+      // fetcher toasts the error
+    } finally {
+      setExporting(false)
+    }
   }
 
   const STATUS_COLORS: Record<string, string> = {
@@ -295,15 +368,15 @@ function SalesReportTab() {
             <div className="flex-1 grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Start date</Label>
-                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-9 text-sm" />
+                <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">End date</Label>
-                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-9 text-sm" />
+                <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Payment mode</Label>
-                <Select value={paymentMode} onValueChange={(v) => setPaymentMode(v)}>
+                <Select value={paymentMode} onValueChange={(v) => { setPaymentMode(v); setPage(1) }}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">All modes</SelectItem>
@@ -318,7 +391,7 @@ function SalesReportTab() {
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Cashier</Label>
-                <Select value={cashierName} onValueChange={(v) => setCashierName(v)}>
+                <Select value={cashierName} onValueChange={(v) => { setCashierName(v); setPage(1) }}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">All cashiers</SelectItem>
@@ -343,11 +416,11 @@ function SalesReportTab() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setReloadTick((t) => t + 1)}>
+              <Button variant="outline" size="sm" onClick={() => { setPage(1); setReloadTick((t) => t + 1) }}>
                 <Filter className="h-3.5 w-3.5" /> Refresh
               </Button>
-              <Button variant="outline" size="sm" onClick={exportCSV} disabled={filtered.length === 0}>
-                <Download className="h-3.5 w-3.5" /> Export CSV
+              <Button variant="outline" size="sm" onClick={exportCSV} disabled={rowsTotal === 0 || exporting}>
+                {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />} Export CSV
               </Button>
             </div>
           </div>
@@ -356,7 +429,8 @@ function SalesReportTab() {
 
       {/* Summary cards — same style as the dashboard KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[
+        {cardsLoading && [...Array(4)].map((_, i) => <Skeleton key={`card-sk-${i}`} className="h-[118px] rounded-xl" />)}
+        {!cardsLoading && [
           { label: `Today${cashierSuffix}`, value: cardStats.today?.totalSales ?? 0, sub: `${cardStats.today?.totalTransactions ?? 0} transactions`, icon: Sun, color: 'text-amber-500' },
           { label: `This Week${cashierSuffix}`, value: cardStats.week?.totalSales ?? 0, sub: `from ${WEEK_START} · ${cardStats.week?.totalTransactions ?? 0} transactions`, icon: CalendarDays, color: 'text-blue-500' },
           { label: `This Month${cashierSuffix}`, value: cardStats.month?.totalSales ?? 0, sub: `from ${MONTH_START} · ${cardStats.month?.totalTransactions ?? 0} transactions`, icon: CalendarRange, color: 'text-violet-500' },
@@ -416,7 +490,11 @@ function SalesReportTab() {
           <div className="flex items-center justify-between">
             <CardTitle className="text-base flex items-center gap-2">
               <ShoppingCart className="h-4 w-4" /> Sales
-              <Badge variant="secondary" className="text-[10px] font-mono">{filtered.length} shown</Badge>
+              <Badge variant="secondary" className="text-[10px] font-mono">
+                {rowsTotal === 0
+                  ? '0 sales'
+                  : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, rowsTotal)} of ${formatNumber(rowsTotal)}`}
+              </Badge>
               <Badge
                 variant="secondary"
                 className="text-[10px] font-mono text-primary"
@@ -432,7 +510,7 @@ function SalesReportTab() {
             <div className="space-y-2 p-4">
               {[...Array(6)].map((_, i) => <Skeleton key={i} className="h-12 rounded-md" />)}
             </div>
-          ) : filtered.length === 0 ? (
+          ) : sales.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center text-sm text-muted-foreground">
               <ReceiptIcon className="h-10 w-10 mb-2 opacity-40" />
               No sales match your filters.
@@ -452,7 +530,7 @@ function SalesReportTab() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((s, i) => (
+                  {sales.map((s, i) => (
                     <motion.tr
                       key={s.id}
                       initial={{ opacity: 0, y: 6 }}
@@ -477,9 +555,40 @@ function SalesReportTab() {
                 </TableBody>
               </Table>
 
-              <div className="flex items-center justify-between px-4 py-3 border-t border-border/40 text-xs text-muted-foreground">
-                <span>Showing all {filtered.length} sale(s) for the selected range — no pagination.</span>
-                <span className="font-medium text-foreground">Total in view: {formatNGN(filtered.reduce((a, s) => a + s.total, 0))}</span>
+              {/* Pagination — user-defined page size keeps the page fast:
+                  only the visible slice is ever rendered or fetched. */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border/40 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="whitespace-nowrap">Rows per page</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(v) => { setPageSize(Number(v)); setPage(1) }}
+                  >
+                    <SelectTrigger className="h-7 w-[74px] text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {PAGE_SIZES.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <span>
+                    Showing <span className="font-medium text-foreground">{rowsTotal === 0 ? 0 : (page - 1) * pageSize + 1}–{Math.min(page * pageSize, rowsTotal)}</span> of {formatNumber(rowsTotal)} sale(s)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="mr-2 hidden md:inline">Page total: <span className="font-medium text-foreground">{formatNGN(sales.reduce((a, s) => a + s.total, 0))}</span></span>
+                  <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page <= 1 || loading} onClick={() => setPage(1)} title="First page">
+                    <ChevronsLeft className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))} title="Previous page">
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </Button>
+                  <span className="px-1 font-medium text-foreground whitespace-nowrap">Page {page} of {totalPages}</span>
+                  <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)} title="Next page">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-7 w-7 p-0" disabled={page >= totalPages || loading} onClick={() => setPage(totalPages)} title="Last page">
+                    <ChevronsRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               </div>
             </>
           )}

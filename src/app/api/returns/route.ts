@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
 import { ok, created, fail, mapErr, toNumber, toDate, dateRange } from '@/lib/api'
+import type { Prisma } from '@prisma/client'
 import type { ReturnItem, PaymentMode } from '@/lib/types'
 
 interface IncomingReturnItem {
@@ -237,8 +238,20 @@ export async function POST(req: NextRequest) {
       } catch { /* skip malformed */ }
     }
 
+    // ================================================================
+    // BIG-SALE RETURN FIX — same problem the checkout had: with a sale of
+    // hundreds/thousands of lines the old loop issued 2 queries per line
+    // (stock.update + ledgerEntry.create) inside a transaction that aborts
+    // after 5 SECONDS by default (Prisma P2028). Ledger rows are now written
+    // with ONE createMany, stock is updated once per distinct product, and
+    // the transaction is allowed up to 120s. Validation rules unchanged.
+    // ================================================================
     const result = await db.$transaction(async (tx) => {
       const returnItems: ReturnItem[] = []
+      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
+      // Quantities being returned THIS time, per product (stock is put back
+      // once per distinct product after the loop).
+      const requestedQtyByProduct = new Map<string, number>()
       let totalRefund = 0
 
       for (const raw of items) {
@@ -274,32 +287,27 @@ export async function POST(req: NextRequest) {
           sellingPricePerPiece: raw.type === 'WHOLESALE' ? toNumber(raw.sellingPricePerPiece) : undefined,
         })
 
-        // Increment stock + append audit log
-        const newQty = stock.quantity + returningQty
-        await tx.stock.update({
-          where: { productId: stock.productId },
-          data: { quantity: newQty, stockBalance: newQty },
-        })
-        // mutate local map for subsequent items of the same product
-        stockMap.set(stock.productId, { ...stock, quantity: newQty })
+        // Running per-product tally for this return; balanceAfter still walks
+        // the running stock balance in cart order, like the old loop did.
+        const totalReturning = (requestedQtyByProduct.get(stock.productId) ?? 0) + returningQty
+        requestedQtyByProduct.set(stock.productId, totalReturning)
 
-        await tx.ledgerEntry.create({
-          data: {
-            productId: stock.productId,
-            productName: stock.productName,
-            sku: stock.sku,
-            type: 'RETURN',
-            quantityIn: returningQty,
-            quantityOut: 0,
-            balanceAfter: newQty,
-            costPrice: stock.costPrice,
-            sellingPrice: stock.sellingPrice,
-            referenceType: 'return',
-            referenceNumber: invoiceNumber,
-            note: reason || undefined,
-            recordedBy: user.id,
-            recordedByName: user.username,
-          },
+        ledgerRows.push({
+          productId: stock.productId,
+          productName: stock.productName,
+          sku: stock.sku,
+          type: 'RETURN',
+          quantityIn: returningQty,
+          quantityOut: 0,
+          balanceAfter: stock.quantity + totalReturning,
+          costPrice: stock.costPrice,
+          sellingPrice: stock.sellingPrice,
+          referenceType: 'return',
+          referenceId: sale.id,
+          referenceNumber: invoiceNumber,
+          note: reason || undefined,
+          recordedBy: user.id,
+          recordedByName: user.username,
         })
 
         // Update running total so subsequent items on the same product validate correctly
@@ -319,6 +327,21 @@ export async function POST(req: NextRequest) {
           reason,
         },
       })
+
+      // Batch-write all ledger rows in ONE query
+      if (ledgerRows.length > 0) {
+        await tx.ledgerEntry.createMany({ data: ledgerRows })
+      }
+
+      // Stock back IN — once per distinct product
+      for (const [productId, qty] of requestedQtyByProduct) {
+        const stock = stockMap.get(productId)!
+        const newQty = stock.quantity + qty
+        await tx.stock.update({
+          where: { productId },
+          data: { quantity: newQty, stockBalance: newQty },
+        })
+      }
 
       // Customer side: if original sale had a customer, decrement their outstanding credit
       if (sale.customerId) {
@@ -362,7 +385,7 @@ export async function POST(req: NextRequest) {
 
       void totalReturned
       return { salesReturn, totalRefund, status: newStatus }
-    })
+    }, { timeout: 120_000, maxWait: 15_000 })
 
     return created(serialize(result.salesReturn))
   } catch (e) {
