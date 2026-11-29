@@ -115,7 +115,7 @@
    "recordedByName",
    "createdAt"
   ],
-  "count": 54553
+  "count": 54573
  },
  {
   "file": "06_Sale.json.gz",
@@ -138,7 +138,7 @@
    "createdAt",
    "updatedAt"
   ],
-  "count": 20160
+  "count": 20166
  },
  {
   "file": "07_SalesReturn.json.gz",
@@ -265,7 +265,7 @@
    "createdAt",
    "updatedAt"
   ],
-  "count": 59
+  "count": 60
  },
  {
   "file": "13_SupplierLedgerEntry.json.gz",

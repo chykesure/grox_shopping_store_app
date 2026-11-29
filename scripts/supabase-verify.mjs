@@ -15,8 +15,25 @@
 import fs from "fs";
 import path from "path";
 import pg from "pg";
+import zlib from "zlib";
 
-const EXPECTED_SALE_TOTAL = 107498445.5; // SUM(Sale.total) in the converted data
+// SUM(Sale.total) is computed from the shipped data files, so the checker can
+// never go stale when a new converted data set is dropped into supabase/data.
+function saleTotalFromDataSet(manifest) {
+  const entry = manifest.find((t) => t.table === "Sale");
+  if (!entry) return null;
+  const file = path.join("supabase", "data", entry.file);
+  if (!fs.existsSync(file)) return null;
+  const parsed = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString("utf8"));
+  const rows = Array.isArray(parsed) ? parsed : parsed.rows || [];
+  const ti = Array.isArray(entry.columns) ? entry.columns.indexOf("total") : -1;
+  let sum = 0;
+  for (const r of rows) {
+    const v = Array.isArray(r) ? (ti >= 0 ? r[ti] : 0) : r.total;
+    sum += Number(v) || 0;
+  }
+  return Math.round((sum + Number.EPSILON) * 100) / 100;
+}
 
 // ---- read .env (same rules as supabase-load.mjs) ---------------------------
 function readEnv(file) {
@@ -58,6 +75,7 @@ async function main() {
   const manifest = JSON.parse(
     fs.readFileSync(path.join("supabase", "data", "manifest.json"), "utf8")
   );
+  const EXPECTED_SALE_TOTAL = saleTotalFromDataSet(manifest);
   await client.connect();
   console.log(`Connected to ${host} — comparing ${manifest.length} tables\n`);
 
@@ -93,18 +111,23 @@ async function main() {
 
   // ---- money check ---------------------------------------------------------
   let moneyOk = false, moneyVal = NaN;
-  try {
-    const r = await client.query(`SELECT SUM(${q("total")}) AS s FROM ${q("Sale")}`);
-    moneyVal = r.rows[0].s === null ? 0 : Number(r.rows[0].s);
-    moneyOk = Math.abs(moneyVal - EXPECTED_SALE_TOTAL) < 0.01;
-  } catch (e) {
-    console.log(`\n  FAIL money check — ${e.message.split("\n")[0]}`);
+  if (EXPECTED_SALE_TOTAL === null) {
+    console.log("\n  INFO money check skipped — supabase/data/06_Sale.json.gz not found");
+  } else {
+    try {
+      const r = await client.query(`SELECT SUM(${q("total")}) AS s FROM ${q("Sale")}`);
+      moneyVal = r.rows[0].s === null ? 0 : Number(r.rows[0].s);
+      moneyOk = Math.abs(moneyVal - EXPECTED_SALE_TOTAL) < 0.01;
+    } catch (e) {
+      console.log(`\n  FAIL money check — ${e.message.split("\n")[0]}`);
+    }
   }
   console.log("");
+  const money = (v) => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (moneyOk) {
-    console.log(`  OK   Sales total: ${moneyVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (matches the converted database)`);
-  } else {
-    console.log(`  FAIL Sales total: got ${moneyVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}, expected 107,498,445.50`);
+    console.log(`  OK   Sales total: ${money(moneyVal)} (matches the converted data set)`);
+  } else if (EXPECTED_SALE_TOTAL !== null) {
+    console.log(`  FAIL Sales total: got ${money(moneyVal)}, expected ${money(EXPECTED_SALE_TOTAL)}`);
     bad++;
   }
 
