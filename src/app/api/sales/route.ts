@@ -1,4 +1,11 @@
-// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?paymentMode, ?status, ?page, ?limit.
+// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?cashierName,
+//      ?paymentMode, ?status, ?page, ?limit — plus three lightweight modes used by the
+//      Reports module:
+//        ?summaryOnly=1       -> SQL aggregate only: { totalSales, totalTransactions }
+//        ?cashierBreakdown=1  -> per-cashier totals for the filter (SQL groupBy)
+//        ?rowsOnly=1          -> ALL matching sales WITHOUT items parsing/enrichment
+//                                (Reports table shows every sale in the range; the
+//                                detail drawer fetches items on click instead)
 // POST /api/sales — create sale. The critical transactional flow.
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
@@ -111,6 +118,7 @@ export async function GET(req: NextRequest) {
     await requirePermission(PERMISSIONS.REPORTS_SALES)
     const { searchParams } = new URL(req.url)
     const cashierId = searchParams.get('cashierId') || undefined
+    const cashierName = searchParams.get('cashierName') || undefined
     const paymentMode = searchParams.get('paymentMode') || undefined
     const status = searchParams.get('status') || undefined
     const search = searchParams.get('search') || undefined
@@ -121,6 +129,7 @@ export async function GET(req: NextRequest) {
 
     const where: Record<string, unknown> = {}
     if (cashierId) where.cashierId = cashierId
+    if (cashierName) where.cashierName = cashierName
     if (paymentMode) where.paymentMode = paymentMode
     if (status) where.status = status
     const dr = dateRange(start, end)
@@ -132,6 +141,81 @@ export async function GET(req: NextRequest) {
         { customerName: { contains: search } },
         { cashierName: { contains: search } },
       ]
+    }
+
+    // ===== Lightweight modes for the Reports module (return early) =========
+    const summaryOnly = searchParams.get('summaryOnly') === '1'
+    const cashierBreakdown = searchParams.get('cashierBreakdown') === '1'
+    const rowsOnly = searchParams.get('rowsOnly') === '1'
+
+    // Card totals (Today / This Week / This Month / Custom): one fast SQL
+    // aggregate, no rows, no items parsing.
+    if (summaryOnly) {
+      const agg = await db.sale.aggregate({
+        where,
+        _sum: { total: true },
+        _count: { _all: true },
+      })
+      return ok({ totalSales: agg._sum.total || 0, totalTransactions: agg._count._all })
+    }
+
+    // "Who sold what" — per-cashier totals for the selected range. Also feeds
+    // the cashier filter dropdown (works even for legacy sales whose cashier
+    // id no longer matches a user, because it groups by name as well).
+    if (cashierBreakdown) {
+      const grouped = await db.sale.groupBy({
+        by: ['cashierId', 'cashierName'],
+        where,
+        _sum: { total: true },
+        _count: { _all: true },
+        orderBy: { _sum: { total: 'desc' } },
+      })
+      return ok({
+        cashiers: grouped.map((g) => ({
+          cashierId: g.cashierId,
+          cashierName: g.cashierName,
+          total: g._sum.total || 0,
+          count: g._count._all,
+        })),
+      })
+    }
+
+    // Full table for the Reports date range — every matching sale, no
+    // pagination, no items JSON parsing (that is what made large ranges slow).
+    // The drawer fetches the complete sale (items, customer, cashier) from
+    // /api/sales/[invoiceNumber] when a row is clicked.
+    if (rowsOnly) {
+      const maxRows = Math.min(Math.max(toInt(searchParams.get('maxRows'), 50000), 1), 100000)
+      const [rows, total, aggregate] = await Promise.all([
+        db.sale.findMany({ where, orderBy: { createdAt: 'desc' }, take: maxRows }),
+        db.sale.count({ where }),
+        db.sale.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
+      ])
+      return ok({
+        items: rows.map((s) => ({
+          id: s.id,
+          invoiceNumber: s.invoiceNumber,
+          items: [], // intentionally empty — fetched on demand by the drawer
+          subtotal: s.subtotal,
+          discount: s.discount,
+          total: s.total,
+          paymentMode: s.paymentMode as PaymentMode,
+          customerId: s.customerId,
+          customerName: s.customerName,
+          cashierId: s.cashierId,
+          cashierName: s.cashierName,
+          status: s.status as SaleStatus,
+          note: s.note,
+          createdAt: s.createdAt.toISOString(),
+          updatedAt: s.updatedAt.toISOString(),
+        })),
+        total,
+        truncated: total > rows.length,
+        stats: {
+          totalSales: aggregate._sum.total || 0,
+          totalTransactions: aggregate._count._all,
+        },
+      })
     }
 
     // ===== Run page query + count + SQL aggregate IN PARALLEL =====

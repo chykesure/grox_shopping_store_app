@@ -102,6 +102,15 @@ export function toDate(v: unknown): Date | undefined {
   if (!v) return undefined
   if (v instanceof Date) return v
   if (typeof v !== 'string' && typeof v !== 'number') return undefined
+  // Date-only strings (YYYY-MM-DD) mean LOCAL midnight. new Date('YYYY-MM-DD')
+  // parses them as UTC midnight, which shifts day boundaries by the UTC offset
+  // (e.g. +1h in Lagos UTC+1) — "today" would then miss sales from 00:00 to
+  // 00:59 local and swallow the first hour of the next day.
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+    const [y, m, d] = v.split('-').map(Number)
+    const local = new Date(y, m - 1, d)
+    return Number.isNaN(local.getTime()) ? undefined : local
+  }
   const d = new Date(v)
   return Number.isNaN(d.getTime()) ? undefined : d
 }

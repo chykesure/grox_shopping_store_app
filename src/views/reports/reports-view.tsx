@@ -8,7 +8,8 @@ import { toast } from 'sonner'
 import {
   BarChart3, Download, FileSpreadsheet, TrendingUp, TrendingDown,
   Package, DollarSign, Wallet, Percent, AlertCircle, Loader2,
-  Calendar, Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ArrowUp, ArrowDown,
+  Calendar, CalendarDays, CalendarRange, CalendarClock, Sun, Users,
+  Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ArrowUp, ArrowDown,
   Eye, Receipt as ReceiptIcon, Info, Filter, Search,
 } from 'lucide-react'
 import {
@@ -55,6 +56,18 @@ interface SaleRow {
   note: string | null
   createdAt: string
   updatedAt?: string
+}
+
+interface Summary {
+  totalSales: number
+  totalTransactions: number
+}
+
+interface CashierBreakdownRow {
+  cashierId: string | null
+  cashierName: string | null
+  total: number
+  count: number
 }
 
 interface TopProductRow {
@@ -124,45 +137,91 @@ export function ReportsView({ initialTab }: ReportsViewProps) {
 }
 
 // ===== Sales Report =====
-// Mirrors the Sales History view (src/views/pos/sales-view.tsx) exactly:
-// uses /api/sales (paginated), same filters, same Sheet drawer, same rendering.
-// Whatever works in Sales History, works here.
+// Dashboard-style summary cards (Today / This Week / This Month / Selected
+// range), a per-cashier filter + breakdown, and the FULL sales table for the
+// chosen range — no pagination. Rows come from /api/sales?rowsOnly=1 (every
+// matching sale, no items JSON parsing); the detail drawer fetches items on
+// click from /api/sales/[invoiceNumber]. Card totals use ?summaryOnly=1 (fast
+// SQL aggregates) and the cashier dropdown uses ?cashierBreakdown=1.
 function SalesReportTab() {
   const [sales, setSales] = React.useState<SaleRow[]>([])
-  const [total, setTotal] = React.useState(0)
-  const [page, setPage] = React.useState(1)
+  const [rangeStats, setRangeStats] = React.useState<Summary | null>(null)
+  const [cardStats, setCardStats] = React.useState<{
+    today: Summary | null
+    week: Summary | null
+    month: Summary | null
+  }>({ today: null, week: null, month: null })
+  const [cashiers, setCashiers] = React.useState<CashierBreakdownRow[]>([])
   const [loading, setLoading] = React.useState(true)
   const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
+  const [detailLoading, setDetailLoading] = React.useState(false)
+  const [reloadTick, setReloadTick] = React.useState(0)
 
   // Filters — default to Nov 1, 2025 (earliest sale) so user sees ALL history by default
   const [startDate, setStartDate] = React.useState('2025-11-01')
   const [endDate, setEndDate] = React.useState('')
   const [paymentMode, setPaymentMode] = React.useState<string>('ALL')
+  const [cashierName, setCashierName] = React.useState<string>('ALL')
   const [search, setSearch] = React.useState('')
 
-  const PAGE_SIZE = 25
+  // ---- Local-time date helpers (the API parses YYYY-MM-DD as LOCAL midnight)
+  const localDateStr = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const startOfWeekMonday = (d = new Date()) => {
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    const day = (x.getDay() + 6) % 7 // Monday = 0 … Sunday = 6
+    x.setDate(x.getDate() - day)
+    return x
+  }
+  const now = new Date()
+  const TODAY = localDateStr(now)
+  const WEEK_START = localDateStr(startOfWeekMonday(now))
+  const MONTH_START = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1))
 
-  const fetchSales = React.useCallback(async () => {
-    setLoading(true)
-    try {
-      const query: Record<string, string | number | undefined> = {
-        page,
-        limit: PAGE_SIZE,
+  // Load everything the tab needs in one pass, in parallel:
+  //   rowsOnly=1       -> ALL matching sales (no pagination, no items parsing)
+  //   summaryOnly=1    -> fast SQL totals for the Today / Week / Month cards
+  //   cashierBreakdown -> per-cashier totals + the cashier filter dropdown
+  React.useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      const base: Record<string, string> = {}
+      if (startDate) base.startDate = startDate
+      if (endDate) base.endDate = endDate
+      if (paymentMode && paymentMode !== 'ALL') base.paymentMode = paymentMode
+      const cashierFilter = cashierName && cashierName !== 'ALL' ? { cashierName } : {}
+      // Breakdown always lists every cashier, so the dropdown stays complete
+      const breakdownQ: Record<string, string> = { ...base }
+      delete breakdownQ.cashierName
+
+      try {
+        const [rowsRes, todayRes, weekRes, monthRes, cashierRes] = await Promise.all([
+          api.get<{ items: SaleRow[]; total: number; truncated: boolean; stats: Summary }>('/api/sales', {
+            query: { ...base, rowsOnly: '1' },
+          }),
+          api.get<Summary>('/api/sales', { query: { startDate: TODAY, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<{ cashiers: CashierBreakdownRow[] }>('/api/sales', { query: { ...breakdownQ, cashierBreakdown: '1' } }),
+        ])
+        if (cancelled) return
+        setSales(rowsRes.items || [])
+        setRangeStats(rowsRes.stats || null)
+        setCardStats({ today: todayRes, week: weekRes, month: monthRes })
+        setCashiers(cashierRes.cashiers || [])
+        if (rowsRes.truncated) {
+          toast.info('Very large range — showing the 50,000 newest sales. Pick a narrower date range to see the rest.')
+        }
+      } catch {
+        // toast handled by fetcher
+      } finally {
+        if (!cancelled) setLoading(false)
       }
-      if (startDate) query.startDate = startDate
-      if (endDate) query.endDate = endDate
-      if (paymentMode && paymentMode !== 'ALL') query.paymentMode = paymentMode
-      const res = await api.get<{ items: SaleRow[]; total: number; page: number; limit: number }>('/api/sales', { query })
-      setSales(res.items)
-      setTotal(res.total)
-    } catch {
-      // toast handled by fetcher
-    } finally {
-      setLoading(false)
     }
-  }, [page, startDate, endDate, paymentMode])
-
-  React.useEffect(() => { fetchSales() }, [fetchSales])
+    load()
+    return () => { cancelled = true }
+  }, [startDate, endDate, paymentMode, cashierName, reloadTick, TODAY, WEEK_START, MONTH_START])
 
   // Client-side search filter (invoice number / customer / cashier)
   const filtered = React.useMemo(() => {
@@ -176,16 +235,30 @@ function SalesReportTab() {
     )
   }, [sales, search])
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+  // Card labels show which cashier the numbers belong to
+  const cashierSuffix = cashierName && cashierName !== 'ALL' ? ` · ${cashierName}` : ''
+
+  // Open the detail drawer: row data shows instantly, items are fetched on demand
+  async function openSale(s: SaleRow) {
+    setSelectedSale(s)
+    setDetailLoading(true)
+    try {
+      const full = await api.get<SaleRow>(`/api/sales/${encodeURIComponent(s.invoiceNumber)}`)
+      setSelectedSale(full)
+    } catch {
+      // keep the row-level data in the drawer
+    } finally {
+      setDetailLoading(false)
+    }
+  }
 
   function exportCSV() {
-    const headers = ['Invoice', 'Date', 'Customer', 'Cashier', 'Items', 'Subtotal', 'Discount', 'Total', 'Payment', 'Status']
+    const headers = ['Invoice', 'Date', 'Customer', 'Cashier', 'Subtotal', 'Discount', 'Total', 'Payment', 'Status']
     const rows = filtered.map((s) => [
       s.invoiceNumber,
       new Date(s.createdAt).toISOString(),
       s.customerName || 'Walk-in',
       s.cashierName || '',
-      s.items.length,
       s.subtotal.toFixed(2),
       s.discount.toFixed(2),
       s.total.toFixed(2),
@@ -219,18 +292,18 @@ function SalesReportTab() {
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
-            <div className="flex-1 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="flex-1 grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Start date</Label>
-                <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
+                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">End date</Label>
-                <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
+                <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="h-9 text-sm" />
               </div>
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Payment mode</Label>
-                <Select value={paymentMode} onValueChange={(v) => { setPaymentMode(v); setPage(1) }}>
+                <Select value={paymentMode} onValueChange={(v) => setPaymentMode(v)}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">All modes</SelectItem>
@@ -240,6 +313,19 @@ function SalesReportTab() {
                     <SelectItem value="POS">POS</SelectItem>
                     <SelectItem value="CREDIT">Credit</SelectItem>
                     <SelectItem value="CARD">Card</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Cashier</Label>
+                <Select value={cashierName} onValueChange={(v) => setCashierName(v)}>
+                  <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All cashiers</SelectItem>
+                    {cashiers.map((c) => {
+                      const name = c.cashierName || 'Unknown'
+                      return <SelectItem key={`${c.cashierId || 'x'}-${name}`} value={name}>{name}</SelectItem>
+                    })}
                   </SelectContent>
                 </Select>
               </div>
@@ -257,7 +343,7 @@ function SalesReportTab() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={fetchSales}>
+              <Button variant="outline" size="sm" onClick={() => setReloadTick((t) => t + 1)}>
                 <Filter className="h-3.5 w-3.5" /> Refresh
               </Button>
               <Button variant="outline" size="sm" onClick={exportCSV} disabled={filtered.length === 0}>
@@ -268,13 +354,76 @@ function SalesReportTab() {
         </CardContent>
       </Card>
 
+      {/* Summary cards — same style as the dashboard KPI cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: `Today${cashierSuffix}`, value: cardStats.today?.totalSales ?? 0, sub: `${cardStats.today?.totalTransactions ?? 0} transactions`, icon: Sun, color: 'text-amber-500' },
+          { label: `This Week${cashierSuffix}`, value: cardStats.week?.totalSales ?? 0, sub: `from ${WEEK_START} · ${cardStats.week?.totalTransactions ?? 0} transactions`, icon: CalendarDays, color: 'text-blue-500' },
+          { label: `This Month${cashierSuffix}`, value: cardStats.month?.totalSales ?? 0, sub: `from ${MONTH_START} · ${cardStats.month?.totalTransactions ?? 0} transactions`, icon: CalendarRange, color: 'text-violet-500' },
+          { label: `Selected Range${cashierSuffix}`, value: rangeStats?.totalSales ?? 0, sub: `${rangeStats?.totalTransactions ?? 0} transactions · ${startDate || 'start'} → ${endDate || 'today'}`, icon: CalendarClock, color: 'text-emerald-500' },
+        ].map((c, i) => (
+          <motion.div key={c.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+            <Card>
+              <CardContent className="p-5">
+                <div className={c.color}><c.icon className="h-5 w-5" /></div>
+                <div className="text-lg lg:text-xl font-bold tracking-tight mt-3">{formatNGN(c.value)}</div>
+                <div className="text-xs text-muted-foreground mt-1">{c.label}</div>
+                <div className="text-[10px] text-muted-foreground/70 mt-0.5">{c.sub}</div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Sales by cashier for the selected range — click a name to filter */}
+      {cashiers.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Users className="h-4 w-4" /> Sales by cashier
+              <span className="text-xs font-normal text-muted-foreground">
+                ({startDate || 'start'} → {endDate || 'today'}) — click a name to filter
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {cashiers.map((c) => {
+                const name = c.cashierName || 'Unknown'
+                const active = cashierName === name
+                return (
+                  <button
+                    key={`${c.cashierId || 'x'}-${name}`}
+                    onClick={() => setCashierName(active ? 'ALL' : name)}
+                    className={`rounded-lg border px-3 py-2 text-left transition-colors ${active ? 'border-primary/50 bg-primary/10' : 'border-border/40 hover:bg-accent/40'}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium truncate">{name}</span>
+                      <span className="text-sm font-semibold text-primary">{formatNGNCompact(c.total)}</span>
+                    </div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">{c.count} sale(s)</div>
+                  </button>
+                )
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Table */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base flex items-center gap-2">
               <ShoppingCart className="h-4 w-4" /> Sales
-              <Badge variant="secondary" className="text-[10px] font-mono">{total} total</Badge>
+              <Badge variant="secondary" className="text-[10px] font-mono">{filtered.length} shown</Badge>
+              <Badge
+                variant="secondary"
+                className="text-[10px] font-mono text-primary"
+                title="Total for the selected range and filters (before text search)"
+              >
+                {formatNGN(rangeStats?.totalSales ?? 0)}
+              </Badge>
             </CardTitle>
           </div>
         </CardHeader>
@@ -310,7 +459,7 @@ function SalesReportTab() {
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(i * 0.02, 0.2) }}
                       className="cursor-pointer hover:bg-accent/40"
-                      onClick={() => setSelectedSale(s)}
+                      onClick={() => openSale(s)}
                     >
                       <TableCell className="font-mono text-xs">{s.invoiceNumber}</TableCell>
                       <TableCell className="text-xs">{formatDate(s.createdAt)}</TableCell>
@@ -328,37 +477,10 @@ function SalesReportTab() {
                 </TableBody>
               </Table>
 
-              {/* Pagination */}
-              {total > PAGE_SIZE && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-border/40">
-                  <div className="text-xs text-muted-foreground">
-                    Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
-                  </div>
-                  <div className="flex gap-1">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-7 w-7"
-                      disabled={page === 1}
-                      onClick={() => setPage(page - 1)}
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </Button>
-                    <div className="flex items-center px-2 text-xs">
-                      {page} / {totalPages}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="h-7 w-7"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage(page + 1)}
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              )}
+              <div className="flex items-center justify-between px-4 py-3 border-t border-border/40 text-xs text-muted-foreground">
+                <span>Showing all {filtered.length} sale(s) for the selected range — no pagination.</span>
+                <span className="font-medium text-foreground">Total in view: {formatNGN(filtered.reduce((a, s) => a + s.total, 0))}</span>
+              </div>
             </>
           )}
         </CardContent>
@@ -402,9 +524,16 @@ function SalesReportTab() {
                   </div>
                 </div>
 
-                {/* Items */}
+                {/* Items — fetched on demand when the drawer opens */}
                 <div>
                   <div className="text-[10px] uppercase text-muted-foreground mb-2">Items</div>
+                  {detailLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground py-3">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading items…
+                    </div>
+                  ) : !selectedSale.items || selectedSale.items.length === 0 ? (
+                    <div className="text-xs text-muted-foreground py-3">No item details recorded for this sale.</div>
+                  ) : (
                   <div className="rounded-md border border-border/40 overflow-hidden">
                     <Table>
                       <TableHeader>
@@ -434,6 +563,7 @@ function SalesReportTab() {
                       </TableBody>
                     </Table>
                   </div>
+                  )}
                 </div>
 
                 {/* Totals */}

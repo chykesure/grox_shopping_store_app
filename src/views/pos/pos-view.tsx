@@ -83,6 +83,48 @@ function getProductIcon(name: string) {
   return Tag
 }
 
+// ---- Parked (suspended) carts survive reloads and restarts -----------------
+// They used to live in React state only: park a cart, reload the POS (or
+// navigate away and back) and the parked items were gone. localStorage keeps
+// each terminal's parked carts until the cashier resumes or discards them.
+const PARK_KEY = 'grox-parked-carts-v1'
+
+type ParkedCart = {
+  id: string
+  items: CartItem[]
+  customer: { id: string; name: string } | null
+  paymentMode: string
+  total: number
+  parkedAt: number
+}
+
+function loadParkedCarts(): ParkedCart[] {
+  try {
+    const raw = localStorage.getItem(PARK_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (c) =>
+        c &&
+        typeof c.id === 'string' &&
+        typeof c.total === 'number' &&
+        Array.isArray(c.items) &&
+        c.items.every((it: CartItem) => it && typeof it.productId === 'string' && typeof it.quantity === 'number'),
+    ) as ParkedCart[]
+  } catch {
+    return []
+  }
+}
+
+function saveParkedCarts(carts: ParkedCart[]) {
+  try {
+    localStorage.setItem(PARK_KEY, JSON.stringify(carts))
+  } catch {
+    // Storage unavailable or full — parked carts still work for this session
+  }
+}
+
 export function POSView() {
   const {user, logout, permissions } = useAuth()
   const router = useRouter()
@@ -107,7 +149,10 @@ export function POSView() {
   const [wholesalePackCount, setWholesalePackCount] = React.useState(1)
   const [wholesaleMode, setWholesaleMode] = React.useState<'RETAIL' | 'WHOLESALE'>('RETAIL')
   const [showClearDialog, setShowClearDialog] = React.useState(false)
-  const [suspendedCarts, setSuspendedCarts] = React.useState<Array<{ id: string; items: CartItem[]; customer: typeof cartCustomer; paymentMode: string; total: number; parkedAt: number }>>([])
+  const [suspendedCarts, setSuspendedCarts] = React.useState<ParkedCart[]>(loadParkedCarts)
+  // Persist parked carts on every change — this is what keeps them alive
+  // across reloads, navigation and app restarts.
+  React.useEffect(() => { saveParkedCarts(suspendedCarts) }, [suspendedCarts])
   const [showSuspendedCarts, setShowSuspendedCarts] = React.useState(false)
   const [showReceiptPreview, setShowReceiptPreview] = React.useState(false)
   const [productCache, setProductCache] = React.useState<ProductRow[]>([])
@@ -313,14 +358,12 @@ export function POSView() {
       return
     }
 
-    // 2) Partial matches (manual typing or partial barcode). Case-insensitive
-    //    and token-based: every word typed must appear in the name, SKU or
-    //    barcode, so "peak milk" finds "Peak Milk 350ml" in any letter case.
-    const tokens = q.split(/\s+/).filter(Boolean)
-    const results = productCache.filter(p => {
-      const hay = `${p.name ?? ''} ${p.sku ?? ''} ${p.barcode ?? ''}`.toLowerCase()
-      return tokens.every(t => hay.includes(t))
-    })
+    // 2) Partial matches (manual typing or partial barcode)
+    const results = productCache.filter(p =>
+      p.sku?.toLowerCase().includes(q) ||
+      p.barcode?.toLowerCase().includes(q) ||
+      p.name?.toLowerCase().includes(q)
+    )
     if (results.length === 1) {
       resolveProductAdd(results[0], viaScanner)
       if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)
