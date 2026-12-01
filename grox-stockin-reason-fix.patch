@@ -1,0 +1,868 @@
+diff --git a/src/app/(dashboard)/stock-movements/page.tsx b/src/app/(dashboard)/stock-movements/page.tsx
+index cea948d..409a8c1
+--- a/src/app/(dashboard)/stock-movements/page.tsx
++++ b/src/app/(dashboard)/stock-movements/page.tsx
+@@ -99,7 +99,9 @@ export default function StockMovementsPage() {
+   const [productSearch, setProductSearch] = React.useState("");
+   const [showProductDropdown, setShowProductDropdown] = React.useState(false);
+   const [quantity, setQuantity] = React.useState("");
+-  const [reason, setReason] = React.useState(COMMON_REASONS[0]);
++  // Free-text reason — the user types their own wording; the quick-pick
++  // chips below the input just fill it in for speed.
++  const [reason, setReason] = React.useState("");
+   const [reference, setReference] = React.useState("");
+ 
+   const [search, setSearch] = React.useState("");
+@@ -159,15 +161,15 @@ export default function StockMovementsPage() {
+     e.preventDefault();
+     if (!selectedProduct) { toast.error("Please select a product"); return; }
+     if (!quantity || parseInt(quantity, 10) <= 0) { toast.error("Quantity must be a positive number"); return; }
+-    if (!reason) { toast.error("Reason is required"); return; }
++    if (!reason.trim()) { toast.error("Reason is required"); return; }
+     setSubmitting(true);
+     try {
+       await api.post("/api/stock-movements", {
+         productId: selectedProduct.id, type: "out",
+-        quantity: parseInt(quantity, 10), reason, reference: reference || undefined,
++        quantity: parseInt(quantity, 10), reason: reason.trim(), reference: reference || undefined,
+       });
+       toast.success("Movement recorded successfully");
+-      setSelectedProduct(null); setProductSearch(""); setQuantity(""); setReference(""); setReason(COMMON_REASONS[0]);
++      setSelectedProduct(null); setProductSearch(""); setQuantity(""); setReference(""); setReason("");
+       await fetchMovements();
+     } catch (e: any) {
+       toast.error(e.message || "Failed to record movement");
+@@ -262,11 +264,16 @@ export default function StockMovementsPage() {
+                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Type</Label>
+                         <Select value="out" disabled><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="out">OUT (Damaged/Lost/Issued)</SelectItem></SelectContent></Select>
+                       </div>
+-                      <div>
+-                        <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reason</Label>
+-                        <Select value={reason} onValueChange={setReason}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent>{COMMON_REASONS.map((r) => (<SelectItem key={r} value={r}>{r}</SelectItem>))}</SelectContent></Select>
+-                      </div>
+                       <div className="md:col-span-2">
++                        <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reason — type your own, or tap a quick reason</Label>
++                        <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. 3 crates of Coke leaked in the store overnight" maxLength={200} className="h-9 text-sm" required />
++                        <div className="flex flex-wrap gap-1.5 mt-2">
++                          {COMMON_REASONS.map((r) => (
++                            <button key={r} type="button" onClick={() => setReason(r)} className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${reason === r ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"}`}>{r}</button>
++                          ))}
++                        </div>
++                      </div>
++                      <div>
+                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reference (optional)</Label>
+                         <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="PO-123, Batch-456, etc." maxLength={100} className="h-9 text-sm" />
+                       </div>
+diff --git a/src/app/api/purchases/route.ts b/src/app/api/purchases/route.ts
+index 42ee768..b9940d6
+--- a/src/app/api/purchases/route.ts
++++ b/src/app/api/purchases/route.ts
+@@ -6,6 +6,7 @@ import { db } from '@/lib/db'
+ import { requirePermission } from '@/lib/auth'
+ import { PERMISSIONS } from '@/lib/constants'
+ import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
++import type { Prisma } from '@prisma/client'
+ import type { PurchaseItem } from '@/lib/types'
+ 
+ interface IncomingPurchaseItem {
+@@ -167,10 +168,29 @@ export async function POST(req: NextRequest) {
+     const stocks = await db.stock.findMany({ where: { productId: { in: productIds } } })
+     const stockMap = new Map(stocks.map((s) => [s.productId, s]))
+ 
++    // ================================================================
++    // BIG PURCHASE FIX (same pattern as the big-cart checkout fix).
++    // Receiving a purchase with many lines used to blow past Prisma's
++    // default 5-second transaction limit (error P2028) because the loop
++    // issued ~3 queries PER LINE (stock write + ledger insert + product
++    // price sync), and the dialog swallowed the error — big deliveries
++    // just silently failed. Fixed by:
++    //   1) explicit transaction options: timeout 120s, maxWait 15s
++    //   2) ONE createMany for ALL ledger audit rows (was 1 insert per line)
++    //   3) ONE stock write per distinct product (duplicate lines summed)
++    //   4) ONE catalogue price sync per distinct product
++    // => purchases of 1000+ lines commit in a couple of seconds.
++    // Business rules unchanged: per-line validation, per-line audit rows
++    // with running balances, atomic commit of stock + supplier ledger.
++    // ================================================================
+     const result = await db.$transaction(async (tx) => {
+       const purchaseItems: PurchaseItem[] = []
+       let total = 0
+ 
++      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
++      const runningQty = new Map<string, number>()
++      const priceSync = new Map<string, { costPrice: number; sellingPrice: number; markup: number }>()
++
+       for (const raw of items) {
+         const product = productMap.get(raw.productId)
+         if (!product) throw new Error(`Product not found for id ${raw.productId}`)
+@@ -193,50 +213,67 @@ export async function POST(req: NextRequest) {
+         })
+ 
+         if (commitStock) {
+-          const stock = stockMap.get(product.id)
+-          const newQty = (stock?.quantity ?? 0) + qty
++          // Running balance per product — duplicate lines accumulate exactly
++          // the way the old sequential per-line updates did.
++          const newQty = (runningQty.get(product.id) ?? stockMap.get(product.id)?.quantity ?? 0) + qty
++          runningQty.set(product.id, newQty)
++
++          ledgerRows.push({
++            productId: product.id,
++            productName: product.name,
++            sku: product.sku,
++            supplierId: supplier.id,
++            type: 'STOCK_IN',
++            quantityIn: qty,
++            quantityOut: 0,
++            balanceAfter: newQty,
++            costPrice,
++            sellingPrice,
++            referenceType: 'purchase',
++            referenceNumber: reference,
++            note: note || undefined,
++            recordedBy: user.id,
++            recordedByName: user.username,
++          })
++
++          // Last line's prices win (same as the old sequential behaviour);
++          // the actual writes happen ONCE per product after the loop.
++          priceSync.set(product.id, { costPrice, sellingPrice, markup })
++        }
++      }
++
++      if (commitStock) {
++        // ONE stock write per distinct product.
++        for (const [productId, newQty] of runningQty) {
++          const product = productMap.get(productId)!
++          const prices = priceSync.get(productId)!
++          const stock = stockMap.get(productId)
+           const stockData = {
+             productName: product.name,
+             sku: product.sku,
+             quantity: newQty,
+             stockBalance: newQty,
+-            costPrice,
+-            sellingPrice,
++            costPrice: prices.costPrice,
++            sellingPrice: prices.sellingPrice,
+             wholesalePrice: stock?.wholesalePrice ?? product.wholesalePrice,
+             supplierId: supplier.id,
+           }
+           if (stock) {
+-            await tx.stock.update({ where: { productId: product.id }, data: stockData })
++            await tx.stock.update({ where: { productId }, data: stockData })
+           } else {
+-            await tx.stock.create({ data: { productId: product.id, ...stockData } })
++            await tx.stock.create({ data: { productId, ...stockData } })
+           }
+-          stockMap.set(product.id, { ...stock, ...stockData, id: stock?.id ?? '' } as never)
+-
+-          await tx.ledgerEntry.create({
+-            data: {
+-              productId: product.id,
+-              productName: product.name,
+-              sku: product.sku,
+-              supplierId: supplier.id,
+-              type: 'STOCK_IN',
+-              quantityIn: qty,
+-              quantityOut: 0,
+-              balanceAfter: newQty,
+-              costPrice,
+-              sellingPrice,
+-              referenceType: 'purchase',
+-              referenceNumber: reference,
+-              note: note || undefined,
+-              recordedBy: user.id,
+-              recordedByName: user.username,
+-            },
+-          })
++        }
+ 
+-          // Sync product cost + selling price + markup so POS reflects new prices
+-          await tx.product.update({
+-            where: { id: product.id },
+-            data: { costPrice, sellingPrice, markup },
+-          })
++        // ALL ledger rows in ONE batch insert.
++        if (ledgerRows.length > 0) {
++          await tx.ledgerEntry.createMany({ data: ledgerRows })
++        }
++
++        // Sync product cost + selling price + markup so POS reflects new
++        // prices — once per distinct product instead of once per line.
++        for (const [productId, prices] of priceSync) {
++          await tx.product.update({ where: { id: productId }, data: prices })
+         }
+       }
+ 
+@@ -276,7 +313,7 @@ export async function POST(req: NextRequest) {
+       })
+ 
+       return purchase
+-    })
++    }, { timeout: 120_000, maxWait: 15_000 })
+ 
+     return created(serialize(result))
+   } catch (e) {
+diff --git a/src/app/api/sales/route.ts b/src/app/api/sales/route.ts
+index 5b92f55..a84a8e7 100755
+--- a/src/app/api/sales/route.ts
++++ b/src/app/api/sales/route.ts
+@@ -1,10 +1,18 @@
+-// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?paymentMode, ?status, ?page, ?limit.
++// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?cashierName,
++//      ?paymentMode, ?status, ?page, ?limit — plus three lightweight modes used by the
++//      Reports module:
++//        ?summaryOnly=1       -> SQL aggregate only: { totalSales, totalTransactions }
++//        ?cashierBreakdown=1  -> per-cashier totals for the filter (SQL groupBy)
++//        ?rowsOnly=1          -> ALL matching sales WITHOUT items parsing/enrichment
++//                                (Reports table shows every sale in the range; the
++//                                detail drawer fetches items on click instead)
+ // POST /api/sales — create sale. The critical transactional flow.
+ import { NextRequest } from 'next/server'
+ import { db } from '@/lib/db'
+ import { requirePermission, userHasPermission } from '@/lib/auth'
+ import { PERMISSIONS } from '@/lib/constants'
+ import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
++import type { Prisma } from '@prisma/client'
+ import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
+ import * as fs from 'fs'
+ import * as path from 'path'
+@@ -74,6 +82,52 @@ function serialize(s: {
+   }
+ }
+ 
++// Light row for the Reports table: every column except the heavy `items` JSON.
++// The Reports drawer loads items on demand from /api/sales/[invoiceNumber],
++// so shipping items with every row would only slow the table down.
++const LIGHT_SALE_SELECT = {
++  id: true,
++  invoiceNumber: true,
++  subtotal: true,
++  discount: true,
++  total: true,
++  paymentMode: true,
++  customerId: true,
++  customerName: true,
++  cashierId: true,
++  cashierName: true,
++  status: true,
++  note: true,
++  createdAt: true,
++  updatedAt: true,
++} as const
++
++function lightSaleRow(s: {
++  id: string
++  invoiceNumber: string
++  subtotal: number
++  discount: number
++  total: number
++  paymentMode: string
++  customerId: string | null
++  customerName: string | null
++  cashierId: string | null
++  cashierName: string | null
++  status: string
++  note: string | null
++  createdAt: Date
++  updatedAt: Date
++}) {
++  return {
++    ...s,
++    items: [], // intentionally empty — fetched on demand by the drawer
++    paymentMode: s.paymentMode as PaymentMode,
++    status: s.status as SaleStatus,
++    createdAt: s.createdAt.toISOString(),
++    updatedAt: s.updatedAt.toISOString(),
++  }
++}
++
+ // MongoDB fallback — loads products.json to get costPrice for legacy sales
+ // whose productIds are MongoDB ObjectIds that don't match SQLite cuids.
+ function loadMongoProductFallback(): Map<string, { costPrice: number; name?: string; sku?: string | null }> | null {
+@@ -111,6 +165,7 @@ export async function GET(req: NextRequest) {
+     const user = await requirePermission(PERMISSIONS.REPORTS_SALES)
+     const { searchParams } = new URL(req.url)
+     const cashierId = searchParams.get('cashierId') || undefined
++    const cashierName = searchParams.get('cashierName') || undefined
+     const paymentMode = searchParams.get('paymentMode') || undefined
+     const status = searchParams.get('status') || undefined
+     const search = searchParams.get('search') || undefined
+@@ -121,11 +176,119 @@ export async function GET(req: NextRequest) {
+ 
+     const where: Record<string, unknown> = {}
+     if (cashierId) where.cashierId = cashierId
++    if (cashierName) where.cashierName = cashierName
+     if (paymentMode) where.paymentMode = paymentMode
+     if (status) where.status = status
+     const dr = dateRange(start, end)
+     if (dr) where.createdAt = dr
+ 
++    // NOTE: the text `search` filter is intentionally NOT put into `where`
++    // here. Prisma's `contains` is case-sensitive on PostgreSQL, so a SQL-side
++    // filter would behave differently on SQLite vs Supabase. The lightweight
++    // Reports modes below resolve search in JS instead (identical results on
++    // both databases); the default paginated path at the bottom applies it
++    // SQL-side exactly as before.
++
++    // ===== Lightweight modes for the Reports module (return early) =========
++    const summaryOnly = searchParams.get('summaryOnly') === '1'
++    const cashierBreakdown = searchParams.get('cashierBreakdown') === '1'
++    const rowsOnly = searchParams.get('rowsOnly') === '1'
++
++    // Card totals (Today / This Week / This Month / Custom): one fast SQL
++    // aggregate, no rows, no items parsing.
++    if (summaryOnly) {
++      const agg = await db.sale.aggregate({
++        where,
++        _sum: { total: true },
++        _count: { _all: true },
++      })
++      return ok({ totalSales: agg._sum.total || 0, totalTransactions: agg._count._all })
++    }
++
++    // "Who sold what" — per-cashier totals for the selected range. Also feeds
++    // the cashier filter dropdown (works even for legacy sales whose cashier
++    // id no longer matches a user, because it groups by name as well).
++    if (cashierBreakdown) {
++      const grouped = await db.sale.groupBy({
++        by: ['cashierId', 'cashierName'],
++        where,
++        _sum: { total: true },
++        _count: { _all: true },
++        orderBy: { _sum: { total: 'desc' } },
++      })
++      return ok({
++        cashiers: grouped.map((g) => ({
++          cashierId: g.cashierId,
++          cashierName: g.cashierName,
++          total: g._sum.total || 0,
++          count: g._count._all,
++        })),
++      })
++    }
++
++    // Paginated table for the Reports date range. The UI picks a page size
++    // (10 / 50 / 100 / 200 / 500 / 1000) and only that slice crosses the wire,
++    // so even multi-year ranges stay fast. Rows are LIGHT (no items JSON) —
++    // the drawer fetches the complete sale (items, customer, cashier) from
++    // /api/sales/[invoiceNumber] when a row is clicked.
++    if (rowsOnly) {
++      const pageSize = Math.min(Math.max(toInt(searchParams.get('pageSize'), 50), 1), 50000)
++
++      // Text search is resolved SERVER-SIDE so it works while paginated, and
++      // case-insensitively on BOTH SQLite and PostgreSQL (see NOTE above):
++      // every whitespace-separated token must appear in the invoice / customer
++      // / cashier haystack — same matching rules as the POS product search.
++      if (search) {
++        const [candidates, aggregate] = await Promise.all([
++          db.sale.findMany({
++            where,
++            orderBy: { createdAt: 'desc' },
++            select: LIGHT_SALE_SELECT,
++          }),
++          db.sale.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
++        ])
++        const tokens = search.toLowerCase().split(/\s+/).filter(Boolean)
++        const matched = candidates.filter((s) => {
++          const hay = `${s.invoiceNumber} ${s.customerName ?? ''} ${s.cashierName ?? ''}`.toLowerCase()
++          return tokens.every((t) => hay.includes(t))
++        })
++        const startIdx = (page - 1) * pageSize
++        return ok({
++          items: matched.slice(startIdx, startIdx + pageSize).map(lightSaleRow),
++          total: matched.length,
++          page,
++          pageSize,
++          stats: {
++            totalSales: aggregate._sum.total || 0,
++            totalTransactions: aggregate._count._all,
++          },
++        })
++      }
++
++      const [rows, total, aggregate] = await Promise.all([
++        db.sale.findMany({
++          where,
++          orderBy: { createdAt: 'desc' },
++          skip: (page - 1) * pageSize,
++          take: pageSize,
++          select: LIGHT_SALE_SELECT,
++        }),
++        db.sale.count({ where }),
++        db.sale.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
++      ])
++      return ok({
++        items: rows.map(lightSaleRow),
++        total,
++        page,
++        pageSize,
++        stats: {
++          totalSales: aggregate._sum.total || 0,
++          totalTransactions: aggregate._count._all,
++        },
++      })
++    }
++
++    // Default path (Sales History view): SQL-side search filter, unchanged.
+     if (search) {
+       where.OR = [
+         { invoiceNumber: { contains: search } },
+@@ -361,6 +524,22 @@ export async function POST(req: NextRequest) {
+     const discountEnabled = company?.discountEnabled === true
+     const discountRate = discountEnabled ? Math.max(0, Math.min(100, company?.discountRate ?? 0)) : 0
+ 
++    // ================================================================
++    // BIG-CART CHECKOUT FIX
++    // Checkout used to fail once the cart grew past a few hundred lines.
++    // Two reasons, both fixed here:
++    //  1) Prisma interactive transactions abort after 5 SECONDS by default
++    //     (maxWait 2s to even start). A large cart runs thousands of queries
++    //     inside the transaction, blew past that limit (Prisma error P2028
++    //     "Transaction API timed out") and the sale was never saved.
++    //     -> explicit options: timeout 120s, maxWait 15s.
++    //  2) The old loop issued 2 queries PER CART LINE (stock.update +
++    //     ledgerEntry.create). Now all ledger rows are written with ONE
++    //     createMany and stock is decremented once per distinct product, so
++    //     even a 1000-line cart finishes in a couple of seconds.
++    // Validation rules are unchanged — per-product quantities are still
++    // checked against the running stock balance, just aggregated up-front.
++    // ================================================================
+     const result = await db.$transaction(async (tx) => {
+       // 1. Atomic invoice number
+       const counter = await tx.counter.upsert({
+@@ -370,8 +549,16 @@ export async function POST(req: NextRequest) {
+       })
+       const invoiceNumber = `INV-${counter.seq.toString().padStart(5, '0')}`
+ 
+-      // 2. Validate each item and compute subtotals
++      // 2. Validate each item and compute subtotals.
++      // runningQtyByProduct accumulates how many pieces of a product earlier
++      // cart lines already reserved, so repeated products validate
++      // cumulatively (same rule as before, one clear message per product).
+       const saleItems: SaleItem[] = []
++      const runningQtyByProduct = new Map<string, number>()
++      // Ledger rows are collected here and written with ONE createMany after
++      // the sale row exists (referenceId needs sale.id).
++      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
++
+       for (const raw of items) {
+         const product = productMap.get(raw.productId)
+         const stock = stockMap.get(raw.productId)
+@@ -388,9 +575,13 @@ export async function POST(req: NextRequest) {
+         if (qtyFromInventory <= 0) {
+           throw new Error(`Invalid quantity for product ${product.name}`)
+         }
+-        if (stock.quantity < qtyFromInventory) {
+-          throw new Error(`Insufficient stock for ${product.name} (available: ${stock.quantity}, requested: ${qtyFromInventory})`)
++
++        const alreadyRequested = runningQtyByProduct.get(raw.productId) ?? 0
++        const totalRequested = alreadyRequested + qtyFromInventory
++        if (stock.quantity < totalRequested) {
++          throw new Error(`Insufficient stock for ${product.name} (available: ${stock.quantity}, requested: ${totalRequested})`)
+         }
++        runningQtyByProduct.set(raw.productId, totalRequested)
+ 
+         // Subtotal (must match what the POS preview shows the cashier):
+         //  - RETAIL: quantity * price (price = retail unit price from body)
+@@ -416,6 +607,26 @@ export async function POST(req: NextRequest) {
+           packCount: raw.type === 'WHOLESALE' ? toInt(raw.packCount) : undefined,
+           sellingPricePerPiece: raw.type === 'WHOLESALE' ? toNumber(raw.sellingPricePerPiece) : undefined,
+         })
++
++        // Ledger row for this line — balanceAfter walks the running stock
++        // balance per product in cart order, exactly like the old
++        // per-item creates did.
++        ledgerRows.push({
++          productId: product.id,
++          productName: product.name,
++          sku: product.sku,
++          type: 'SALE',
++          quantityIn: 0,
++          quantityOut: qtyFromInventory,
++          balanceAfter: stock.quantity - totalRequested,
++          costPrice: stock.costPrice,
++          sellingPrice: stock.sellingPrice,
++          referenceType: 'sale',
++          referenceNumber: invoiceNumber,
++          note: note || undefined,
++          recordedBy: user.id,
++          recordedByName: user.username,
++        })
+       }
+ 
+       const subtotal = round2(saleItems.reduce((acc, i) => acc + i.subtotal, 0))
+@@ -423,7 +634,22 @@ export async function POST(req: NextRequest) {
+       const discount = round2((subtotal * discountRate) / 100)
+       const total = Math.max(0, round2(subtotal - discount))
+ 
+-      // 3. Create the sale record (items as JSON string)
++      // 3. Customer (if any) is loaded first so customerName goes straight
++      // into the sale row — the old flow created the sale and then patched
++      // it with a second UPDATE (one avoidable query per checkout).
++      let customerName: string | null = null
++      let customer: { id: string; name: string; currentBalance: number } | null = null
++      if (customerId) {
++        const row = await tx.customer.findUnique({
++          where: { id: customerId },
++          select: { id: true, name: true, currentBalance: true },
++        })
++        if (!row) throw new Error(`Customer not found for id ${customerId}`)
++        customer = row
++        customerName = row.name
++      }
++
++      // 4. Create the sale record (items as JSON string)
+       const sale = await tx.sale.create({
+         data: {
+           invoiceNumber,
+@@ -433,7 +659,7 @@ export async function POST(req: NextRequest) {
+           total,
+           paymentMode,
+           customerId,
+-          customerName: null, // filled below if customer exists
++          customerName,
+           cashierId,
+           cashierName,
+           status: 'COMPLETED',
+@@ -441,48 +667,27 @@ export async function POST(req: NextRequest) {
+         },
+       })
+ 
+-      // 4. Decrement stock + append LedgerEntry per item
+-      for (const item of saleItems) {
+-        const stock = stockMap.get(item.productId)!
+-        const newQty = stock.quantity - item.quantity
++      // 5. Batch-write every ledger row in ONE query, then decrement stock
++      // once per distinct product (cart lines of the same product were
++      // already summed during validation).
++      for (const row of ledgerRows) row.referenceId = sale.id
++      if (ledgerRows.length > 0) {
++        await tx.ledgerEntry.createMany({ data: ledgerRows })
++      }
++      for (const [productId, requested] of runningQtyByProduct) {
++        const stock = stockMap.get(productId)!
++        const newQty = stock.quantity - requested
+         await tx.stock.update({
+-          where: { productId: item.productId },
++          where: { productId },
+           data: {
+             quantity: newQty,
+             stockBalance: newQty,
+           },
+         })
+-        // Update the in-memory map so subsequent items on the same product see the new qty
+-        stockMap.set(item.productId, { ...stock, quantity: newQty })
+-
+-        await tx.ledgerEntry.create({
+-          data: {
+-            productId: item.productId,
+-            productName: item.productName,
+-            sku: item.sku,
+-            type: 'SALE',
+-            quantityIn: 0,
+-            quantityOut: item.quantity,
+-            balanceAfter: newQty,
+-            costPrice: stock.costPrice,
+-            sellingPrice: stock.sellingPrice,
+-            referenceType: 'sale',
+-            referenceId: sale.id,
+-            referenceNumber: invoiceNumber,
+-            note: note || undefined,
+-            recordedBy: user.id,
+-            recordedByName: user.username,
+-          },
+-        })
+       }
+ 
+-      // 5. Customer handling
+-      let customerName: string | null = null
+-      if (customerId) {
+-        const customer = await tx.customer.findUnique({ where: { id: customerId } })
+-        if (!customer) throw new Error(`Customer not found for id ${customerId}`)
+-        customerName = customer.name
+-
++      // 6. Customer side-effects (same business rules as before)
++      if (customer) {
+         if (paymentMode === 'CREDIT') {
+           // Customer owes us — increase their outstanding balance.
+           const newBalance = customer.currentBalance + total
+@@ -530,13 +735,10 @@ export async function POST(req: NextRequest) {
+             },
+           })
+         }
+-
+-        // Stamp the customer name on the sale
+-        await tx.sale.update({ where: { id: sale.id }, data: { customerName } })
+       }
+ 
+       return { sale: { ...sale, customerName } }
+-    })
++    }, { timeout: 120_000, maxWait: 15_000 })
+ 
+     return created(serialize({ ...result.sale, items: result.sale.items } as unknown as Parameters<typeof serialize>[0]))
+   } catch (e) {
+diff --git a/src/app/api/stock/route.ts b/src/app/api/stock/route.ts
+index 9f6f2fd..ace3d24
+--- a/src/app/api/stock/route.ts
++++ b/src/app/api/stock/route.ts
+@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
+ import { db } from '@/lib/db'
+ import { requirePermission } from '@/lib/auth'
+ import { PERMISSIONS } from '@/lib/constants'
++import type { Prisma } from '@prisma/client'
+ import { ok, mapErr, toNumber, toInt } from '@/lib/api'
+ 
+ interface StockRow {
+@@ -100,86 +101,159 @@ export async function POST(req: NextRequest) {
+   try {
+     const user = await requirePermission(PERMISSIONS.INVENTORY_STOCK_IN)
+     const body = await req.json().catch(() => ({}))
+-    const items = Array.isArray(body.items) ? body.items : []
+-    if (items.length === 0) return ok({ updated: [], message: 'No items supplied' })
++    const rawItems = Array.isArray(body.items) ? body.items : []
++    if (rawItems.length === 0) return ok({ updated: [], message: 'No items supplied' })
+ 
+     const referenceNumber = (body.referenceNumber as string | undefined)?.trim() || `STK-IN-${Date.now().toString(36).toUpperCase()}`
+     const note = (body.note as string | undefined)?.trim() || null
+ 
+-    // Pre-fetch products so we have name/sku/costPrice for ledger entries
+-    const productIds = Array.from(new Set(items.map((i: { productId?: string }) => i.productId).filter(Boolean))) as string[]
++    // Pre-fetch products so we have name/sku for stock + ledger rows
++    const productIds = Array.from(new Set(rawItems.map((i: { productId?: string }) => i.productId).filter(Boolean))) as string[]
+     const products = await db.product.findMany({ where: { id: { in: productIds } } })
+     const productMap = new Map(products.map((p) => [p.id, p]))
+ 
+-    const result = await db.$transaction(async (tx) => {
+-      const updated: Array<{ productId: string; quantity: number; costPrice: number; sellingPrice: number; wholesalePrice: number }> = []
++    // ================================================================
++    // BIG STOCK-IN FIX (same pattern as the big-cart checkout fix).
++    // Stock-in used to fail once a receipt grew past a few dozen lines:
++    // the old loop issued ~4 queries PER LINE (stock read + stock write +
++    // ledger insert + product price sync) inside a transaction that Prisma
++    // aborts after 5 SECONDS by default (error P2028 "Transaction API timed
++    // out") — and the UI swallowed the error, so a large stock-in silently
++    // never saved. Fixed by:
++    //   1) explicit transaction options: timeout 120s, maxWait 15s
++    //   2) ONE createMany for ALL ledger audit rows (was 1 insert per line)
++    //   3) ONE stock write per distinct product (duplicate lines are summed)
++    //   4) ONE catalogue price sync per distinct product, skipped when the
++    //      prices did not change
++    // => receipts of 1000+ items complete in a couple of seconds.
++    // Business rules unchanged: quantities must be positive, per-line audit
++    // rows with running balances are kept, everything commits atomically.
++    // ================================================================
++    type StockInLine = {
++      productId?: string
++      quantity?: unknown
++      costPrice?: unknown
++      sellingPrice?: unknown
++      wholesalePrice?: unknown
++      supplierId?: string
++    }
+ 
+-      for (const raw of items) {
+-        const productId = raw.productId as string | undefined
+-        const quantity = toInt(raw.quantity)
+-        const costPrice = toNumber(raw.costPrice)
+-        const sellingPrice = toNumber(raw.sellingPrice)
+-        const wholesalePrice = toNumber(raw.wholesalePrice)
+-        const supplierId = (raw.supplierId as string | undefined) || null
++    // Pass 1 — validate every line and aggregate quantities per product.
++    // Duplicate lines of the same product are summed; the LAST line's prices
++    // win (identical outcome to the old sequential per-line updates).
++    type StockInAgg = {
++      product: (typeof products)[number]
++      quantity: number
++      costPrice: number
++      sellingPrice: number
++      wholesalePrice: number
++      supplierId: string | null
++    }
++    const byProduct = new Map<string, StockInAgg>()
++    for (const raw of rawItems as StockInLine[]) {
++      const product = productMap.get(raw.productId || '')
++      if (!product) continue
++      const quantity = toInt(raw.quantity)
++      if (quantity <= 0) continue
++      const prev = byProduct.get(product.id)
++      byProduct.set(product.id, {
++        product,
++        quantity: (prev?.quantity ?? 0) + quantity,
++        costPrice: toNumber(raw.costPrice),
++        sellingPrice: toNumber(raw.sellingPrice),
++        wholesalePrice: toNumber(raw.wholesalePrice),
++        supplierId: (raw.supplierId as string | undefined) || prev?.supplierId || null,
++      })
++    }
++    if (byProduct.size === 0) return ok({ updated: [], message: 'No valid items supplied' })
+ 
+-        const product = productMap.get(productId || '')
++    const result = await db.$transaction(async (tx) => {
++      // ONE read for every current stock balance (was 1 query per line)
++      const existingStocks = await tx.stock.findMany({
++        where: { productId: { in: Array.from(byProduct.keys()) } },
++      })
++      const currentQty = new Map(existingStocks.map((s) => [s.productId, s.quantity]))
++
++      // Pass 2 — per-line audit rows with correct running balances.
++      // The ledger is append-only history: every incoming line keeps its own
++      // row (per-line quantity), exactly like the old sequential loop wrote.
++      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
++      const finalQty = new Map<string, number>()
++      for (const raw of rawItems as StockInLine[]) {
++        const product = productMap.get(raw.productId || '')
+         if (!product) continue
++        const quantity = toInt(raw.quantity)
+         if (quantity <= 0) continue
+-
+-        const existing = await tx.stock.findUnique({ where: { productId: product.id } })
+-        const newQty = (existing?.quantity ?? 0) + quantity
+-        const stockData = {
++        const balance = (currentQty.get(product.id) ?? 0) + quantity
++        currentQty.set(product.id, balance)
++        finalQty.set(product.id, balance)
++        ledgerRows.push({
++          productId: product.id,
+           productName: product.name,
+           sku: product.sku,
++          supplierId: (raw.supplierId as string | undefined) || null,
++          type: 'STOCK_IN',
++          quantityIn: quantity,
++          quantityOut: 0,
++          balanceAfter: balance,
++          costPrice: toNumber(raw.costPrice),
++          sellingPrice: toNumber(raw.sellingPrice),
++          referenceType: 'stock-in',
++          referenceNumber,
++          note,
++          recordedBy: user.id,
++          recordedByName: user.username,
++        })
++      }
++
++      // Pass 3 — ONE stock write per distinct product.
++      for (const [productId, agg] of byProduct) {
++        const newQty = finalQty.get(productId) ?? agg.quantity
++        const existing = existingStocks.find((s) => s.productId === productId)
++        const stockData = {
++          productName: agg.product.name,
++          sku: agg.product.sku,
+           quantity: newQty,
+           stockBalance: newQty,
+-          costPrice,
+-          sellingPrice,
+-          wholesalePrice,
+-          supplierId: supplierId ?? existing?.supplierId ?? null,
++          costPrice: agg.costPrice,
++          sellingPrice: agg.sellingPrice,
++          wholesalePrice: agg.wholesalePrice,
++          supplierId: agg.supplierId ?? existing?.supplierId ?? null,
+         }
+-        const stock: StockRow = existing
+-          ? await tx.stock.update({ where: { productId: product.id }, data: stockData })
+-          : await tx.stock.create({ data: { productId: product.id, ...stockData } })
+-
+-        // Append audit log — never update or delete
+-        await tx.ledgerEntry.create({
+-          data: {
+-            productId: product.id,
+-            productName: product.name,
+-            sku: product.sku,
+-            supplierId,
+-            type: 'STOCK_IN',
+-            quantityIn: quantity,
+-            quantityOut: 0,
+-            balanceAfter: newQty,
+-            costPrice,
+-            sellingPrice,
+-            referenceType: 'stock-in',
+-            referenceNumber,
+-            note,
+-            recordedBy: user.id,
+-            recordedByName: user.username,
+-          },
+-        })
++        if (existing) {
++          await tx.stock.update({ where: { productId }, data: stockData })
++        } else {
++          await tx.stock.create({ data: { productId, ...stockData } })
++        }
++      }
+ 
+-        // Sync product's own prices so catalogue stays consistent
+-        await tx.product.update({
+-          where: { id: product.id },
+-          data: { costPrice, sellingPrice, wholesalePrice },
+-        })
++      // Pass 4 — ALL ledger rows in ONE batch insert.
++      if (ledgerRows.length > 0) {
++        await tx.ledgerEntry.createMany({ data: ledgerRows })
++      }
+ 
++      // Pass 5 — sync catalogue prices once per distinct product (only when
++      // the incoming prices actually differ — saves a round trip each).
++      const updated: Array<{ productId: string; quantity: number; costPrice: number; sellingPrice: number; wholesalePrice: number }> = []
++      for (const [productId, agg] of byProduct) {
++        const p = agg.product
++        if (p.costPrice !== agg.costPrice || p.sellingPrice !== agg.sellingPrice || p.wholesalePrice !== agg.wholesalePrice) {
++          await tx.product.update({
++            where: { id: productId },
++            data: { costPrice: agg.costPrice, sellingPrice: agg.sellingPrice, wholesalePrice: agg.wholesalePrice },
++          })
++        }
+         updated.push({
+-          productId: stock.productId,
+-          quantity: stock.quantity,
+-          costPrice: stock.costPrice,
+-          sellingPrice: stock.sellingPrice,
+-          wholesalePrice: stock.wholesalePrice,
++          productId,
++          quantity: finalQty.get(productId) ?? agg.quantity,
++          costPrice: agg.costPrice,
++          sellingPrice: agg.sellingPrice,
++          wholesalePrice: agg.wholesalePrice,
+         })
+       }
+ 
+       return updated
+-    })
++    }, { timeout: 120_000, maxWait: 15_000 })
+ 
+     return ok({ updated: result, referenceNumber })
+   } catch (e) {
+diff --git a/src/views/inventory/inventory-view.tsx b/src/views/inventory/inventory-view.tsx
+index 560ffac..8c38809
+--- a/src/views/inventory/inventory-view.tsx
++++ b/src/views/inventory/inventory-view.tsx
+@@ -426,7 +426,11 @@ function StockInTab() {
+       })
+       toast.success(`Stock received (${cart.length} item(s))`)
+       setCart([]); setNote(''); setReference(`PO-${Date.now().toString(36).toUpperCase()}`)
+-    } catch { } finally { setSubmitting(false) }
++    } catch (e: any) {
++      // Surface the real server error — a silent catch here used to make big
++      // stock-ins look like the app simply refused to proceed.
++      toast.error(e?.message || 'Stock in failed — please try again')
++    } finally { setSubmitting(false) }
+   }
+ 
+   const totalCost = cart.reduce((acc, it) => acc + it.quantity * it.costPrice, 0)
+diff --git a/src/views/purchases/purchases-view.tsx b/src/views/purchases/purchases-view.tsx
+index a331c2e..b1bb0cf
+--- a/src/views/purchases/purchases-view.tsx
++++ b/src/views/purchases/purchases-view.tsx
+@@ -433,7 +433,11 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
+       })
+       toast.success('Purchase created')
+       onCreated()
+-    } catch { } finally { setSubmitting(false) }
++    } catch (e: any) {
++      // Surface the real server error — a silent catch here used to make big
++      // purchases look like the app simply refused to proceed.
++      toast.error(e?.message || 'Purchase failed — please try again')
++    } finally { setSubmitting(false) }
+   }
+ 
+   const totalCost = cart.reduce((acc, l) => acc + l.quantity * l.costPrice, 0)

@@ -433,7 +433,11 @@ function NewPurchaseFullscreen({ onExit, onCreated }: {
       })
       toast.success('Purchase created')
       onCreated()
-    } catch { } finally { setSubmitting(false) }
+    } catch (e: any) {
+      // Surface the real server error — a silent catch here used to make big
+      // purchases look like the app simply refused to proceed.
+      toast.error(e?.message || 'Purchase failed — please try again')
+    } finally { setSubmitting(false) }
   }
 
   const totalCost = cart.reduce((acc, l) => acc + l.quantity * l.costPrice, 0)

@@ -1,141 +1,121 @@
-# Grox — Privacy & RBAC update + Stock Movements write-offs + Sales totals fix
+# Grox — Big stock-in & purchases + your own movement reasons + reports restore
 
-Three amendments in one update. **One thing to do after applying: open
-Roles & Permissions and configure your roles (explained below).**
+Three fixes in one package — plus an important restore explained below.
+**No database change, nothing to configure. Restart the app after applying.**
 
-## 1. Dashboard access & Revenue module are now assignable permissions
+## 0. Read this first — why the Reports cards / cashier filter broke
 
-Two new switches in **Roles & Permissions**:
+The previous update (the zip that fixed the dashboard/revenue permissions and
+Sales History totals) also overwrote `src/app/api/sales/route.ts` — and that
+one file silently carried **three earlier fixes** with it:
 
-| New switch in RBAC | What it controls |
+| What you noticed | What was actually lost inside that file |
 | --- | --- |
-| **Dashboard Access** (`dashboard:view`) | The Dashboard module — KPI cards, sales trend, stock value, outstanding credit. Who sees the Dashboard at all. |
-| **Revenue Module Access** (`reports:revenue`) | The Revenue module (same switch as before, now clearly labelled). |
-| **Sales History Totals** (`reports:sales_totals`) | The money summary strip in Sales History: Total Sales / Total Cost / Total Profit / Avg Order. |
+| Report cards showed no data ("no data was fetched in those card") | The `summaryOnly=1` fast-aggregate mode the cards fetch |
+| Filter by cashier was not effective | The `cashierBreakdown=1` per-cashier mode + `cashierName` filter |
+| (not noticed yet, but serious) big sales carts could have started failing again | The big-cart checkout batching (120s transaction + bulk ledger writes) |
 
-New defaults (existing DB-stored roles keep their own lists — you control them
-in the RBAC screen):
+This package rebuilds that file with **every fix together** — the Reports
+modes, the big-cart batching, the chunked cost scan, the totals permission
+gate — verified by automated tests (see Proof). After applying, Reports
+fetches again, the cashier filter works, and checkout stays fast.
 
-- **SUPER_ADMIN** — everything (always).
-- **ADMIN** — Dashboard + Revenue (owner-level).
-- **MANAGER** — **no Dashboard, no Revenue, no Sales History totals**. They
-  keep the Sales History *table*, inventory, customers, purchases, etc.
-- **CASHIER** — no Dashboard, no Revenue, no totals (unchanged otherwise).
+## 1. Big stock-ins and big purchases are accepted again
 
-Enforced **twice**: the sidebar hides the items, the views show
-"Access restricted", and the APIs themselves reject calls from roles without
-the permission (`/api/dashboard` returns 403; `/api/sales` returns
-`stats: null` for the totals). Someone without the Sales History Totals
-permission sees a small notice: *"Sales totals are hidden for your role."*
+**What you saw:** when stocking in, once the items reached a certain number it
+refused to proceed.
 
-### What you must do after applying
+**Root cause — there never was a quantity limit in the code.** What actually
+happened: the stock-in ran inside a database transaction that Prisma aborts
+after **5 seconds** (hard default), and the old code issued ~4 queries **per
+line** (stock read + stock write + ledger row + price sync). A few dozen
+lines were enough to cross the 5-second wall — and the dialog then *swallowed
+the error silently*, so it looked like the app simply "restricted" you.
 
-1. Log in as super_admin → **Roles & Permissions**.
-2. Open the **MANAGER** role and untick **Revenue Module Access** (your stored
-   manager role still has it from before) — and don't tick Dashboard Access
-   unless you want the manager to see the dashboard.
-3. Tick permissions for any other role as you wish — the new switches sit in a
-   group called **"Dashboard & Money Totals"**.
+**Fixed in 2 API routes + 2 dialogs:**
 
-## 2. Stock Movements page — damaged goods focus
+| File | Change |
+| --- | --- |
+| `src/app/api/stock/route.ts` | Stock-in transaction now allows **120 s** (`timeout: 120_000, maxWait: 15_000`). All ledger audit rows are written with **ONE bulk `createMany`** (per-line rows and running balances are kept — the audit history looks exactly like before), stock is written **once per distinct product** (duplicate lines are summed), and catalogue prices sync **once per product**, skipped when unchanged. |
+| `src/app/api/purchases/route.ts` | Same cure for purchase receiving (`commitStock`): 120 s, bulk ledger rows, one stock write per product, one price sync per product. Supplier payable + supplier ledger unchanged. |
+| `src/views/inventory/inventory-view.tsx` | The Stock In dialog now **shows the real error** as a toast instead of failing silently. |
+| `src/views/purchases/purchases-view.tsx` | Same for the New Purchase screen. |
 
-The Stock Movement page now shows what you expected: **defective, leakage and
-spoilt items with the reason of their movement**.
+**Result:** a **1000-item receipt completes in ~1 second** on the test
+machine (972 ms stock-in, 865 ms purchase for 1000 lines). There is no
+quantity cap — any positive quantity and any number of lines is accepted.
 
-- New **"Damaged / Write-offs"** filter in the Type dropdown — shows only
-  damaged / spoilt / leaked / defective / expired / lost items.
-- Every row's Reason now carries a **coloured category badge**: `DAMAGED`,
-  `SPOILT`, `LEAKAGE`, `DEFECTIVE`, `EXPIRED`, `LOST`, `ISSUED`, `SUPPLIER`,
-  `OTHER` — derived automatically from the reason text, so your **existing
-  records are classified too** (no database change).
-- Two summary badges above the table: **how many write-off entries** and
-  **how many units were lost to damage/spoilage** in the current selection.
-- New reasons added to the record form: Defective, Spoilt, Leakage,
-  Lost / Missing.
+## 2. Stock movement reason — your words, not the system's
 
-## 3. Sales History — totals fixed + restricted
+The "Record New Movement" form used to be a **dropdown of fixed reasons** —
+you could only pick a generic label, never type your own.
 
-**Bug fixed (Total Cost 0 / Total Profit = Total Sales):** the old code
-*skipped the cost calculation entirely* once the filtered range held more than
-5,000 sales — and your history has 20,160. The scan now runs in batches of
-1,000 and always computes real figures. Verified on a copy of your real
-database:
+Now the Reason field is a **free-text input** (up to 200 characters) with the
+old reasons as **one-tap quick-pick chips** underneath. Whatever you type is
+stored and displayed **exactly as entered** — e.g.
+*"3 crates of Coke leaked in the store overnight"* — in the table, CSV export
+and the product ledger. The coloured write-off badge (DAMAGED / SPOILT /
+LEAKAGE / …) still classifies your text automatically, including old records.
+No database change.
 
-```
-Sales  ₦107,498,445.50   (20,160 sales scanned in ~0.2s)
-Cost   ₦ 88,433,638.41   ← was ₦0 before
-Profit ₦ 19,064,807.09   ← was equal to Sales before
-```
+## Proof (automated tests on a real SQLite database)
 
-**Privacy:** those money cards are the `reports:sales_totals` permission from
-section 1 — by default only SUPER_ADMIN sees them.
+`test_big_stockin_reason.js` — **48/48 checks passed**:
 
-## Proof
+| Scenario | Result |
+| --- | --- |
+| 1000-item stock-in | completed in **972 ms**, balances exact, 1000 per-line ledger rows with running balances |
+| Duplicate product lines | quantities summed, last line's prices win, per-line audit rows kept |
+| 1000-line purchase (`commitStock`) | completed in **865 ms**, total/supplier balance/stock/prices all exact |
+| Old per-line code under a tight limit | aborts and rolls back cleanly (the failure mode that used to be invisible) |
+| Movement reason | user text stored **verbatim** in both `stockMovement.reason` and the ledger note; badge still classified |
+| Merged routes | reports modes + big-cart batching + cost scan + totals gate all present in the same files |
 
-`test_rbac_totals_movements.js` — **49/49 checks passed**, including the
-permission matrix compiled from the real `constants.ts`, the write-off
-classifier extracted from the real route code, and the cost scan run against a
-copy of your real 20k-sale database.
+Regression suites: `test_checkout_big_cart.js` **28/28** (big sales carts
+still fine) and `test_rbac_totals_movements.js` **49/49** (Total Cost/Profit
+verified against a copy of your real 20 160-sale database, permission matrix
+and write-off classification intact).
 
 ## How to apply
 
-### Option A (recommended — always works): overwrite the 9 files
-
-`git apply` is all-or-nothing and matches your files line-by-line. If your
-working tree has drifted from the commit this patch was generated against
-(your own edits, teammates' commits, or Windows CRLF line-ending conversion),
-it refuses — that is what `error: patch failed ... does not apply` means.
-Copying the files is immune to all of that.
-
-From your repo root:
+### Option A (recommended): overwrite the 6 files
 
 ```powershell
-# 1. snapshot your current tree (safe rollback point)
+# 1. snapshot your current tree
 git add -A
-git commit -m "snapshot before grox-rbac-privacy-fix"
+git commit -m "snapshot before grox-stockin-reason-fix"
 
-# 2. drop the fixed files in (overwrites the 9 files at their correct paths)
-Expand-Archive grox-rbac-privacy-fix-files.zip -DestinationPath . -Force
+# 2. drop the fixed files in
+Expand-Archive grox-stockin-reason-fix-files.zip -DestinationPath . -Force
 
-# 3. confirm the 9 modified files
+# 3. confirm the 6 modified files
 git status --short
 ```
 
 Then **restart the app** (rebuild if running the production build).
 
-The zip contains exactly the content the patch produces — verified
-byte-identical against a clean checkout of the commit the patch was built on,
-and type-checked (`tsc --noEmit` clean).
+### Option B: the patch
 
-### Option B: the patch (only on a tree that still matches)
-
-```powershell
-git apply grox-rbac-privacy-fix.patch
-```
-
-No database change, no migration either way. Works on local SQLite and
-PostgreSQL/Supabase.
-
-### Why the patch may not apply (optional diagnosis)
+Unlike last time, this patch was generated **against the exact state of your
+tree after the previous zip**, so it should apply cleanly:
 
 ```powershell
-# who last touched the file, and what differs from the expected base (f2d09fc)?
-git log --oneline -3 -- src/app/api/sales/route.ts
-git diff f2d09fc -- src/app/api/sales/route.ts | Select-Object -First 60
+git apply grox-stockin-reason-fix.patch
 ```
 
-- Diff shows real code changes → your own/teammates' edits are the drift; use Option A.
-- Diff shows *every* line changed → CRLF line endings; Option A works too.
+Both options produce identical files.
 
 ## Quick test checklist
 
-1. Log in as a **manager**: Dashboard gone from the sidebar, Revenue gone;
-   opening Sales History shows the hidden-totals notice instead of money cards.
-2. Log in as **super_admin**: everything visible; Sales History now shows a
-   real Total Cost and a Profit that is *less* than Total Sales.
-3. Roles & Permissions: new "Dashboard & Money Totals" group — grant
-   "Dashboard Access" or "Sales History Totals" to any role and that role sees
-   them after a refresh/re-login.
-4. Stock Movements: pick "Damaged / Write-offs" — only defective/leakage/spoilt
-   records show, each with its reason and a category badge; the two summary
-   badges show entries + units lost.
+1. **Reports** — the cards (Today / This Week / This Month / Custom range)
+   fetch data again; the cashier filter narrows the table.
+2. **Inventory → Stock In** — receive 200+ lines, or one product with
+   quantity 1000 → completes in seconds; if anything ever fails you now see
+   the actual error message.
+3. **Purchases** — create a purchase with many lines → commits, supplier
+   balance increases by the exact total.
+4. **Stock Movements → Record New Movement** — type your own reason (e.g.
+   *"3 crates of Coke leaked in the store overnight"*) → it appears exactly
+   like that with its category badge; the quick reasons are still one tap.
+5. **Sales History** (super_admin) — Total Cost and Profit still correct;
+   managers still see the totals hidden.

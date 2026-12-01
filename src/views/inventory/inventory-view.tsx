@@ -426,7 +426,11 @@ function StockInTab() {
       })
       toast.success(`Stock received (${cart.length} item(s))`)
       setCart([]); setNote(''); setReference(`PO-${Date.now().toString(36).toUpperCase()}`)
-    } catch { } finally { setSubmitting(false) }
+    } catch (e: any) {
+      // Surface the real server error — a silent catch here used to make big
+      // stock-ins look like the app simply refused to proceed.
+      toast.error(e?.message || 'Stock in failed — please try again')
+    } finally { setSubmitting(false) }
   }
 
   const totalCost = cart.reduce((acc, it) => acc + it.quantity * it.costPrice, 0)

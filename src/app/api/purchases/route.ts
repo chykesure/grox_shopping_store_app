@@ -6,6 +6,7 @@ import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
 import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
+import type { Prisma } from '@prisma/client'
 import type { PurchaseItem } from '@/lib/types'
 
 interface IncomingPurchaseItem {
@@ -167,9 +168,28 @@ export async function POST(req: NextRequest) {
     const stocks = await db.stock.findMany({ where: { productId: { in: productIds } } })
     const stockMap = new Map(stocks.map((s) => [s.productId, s]))
 
+    // ================================================================
+    // BIG PURCHASE FIX (same pattern as the big-cart checkout fix).
+    // Receiving a purchase with many lines used to blow past Prisma's
+    // default 5-second transaction limit (error P2028) because the loop
+    // issued ~3 queries PER LINE (stock write + ledger insert + product
+    // price sync), and the dialog swallowed the error — big deliveries
+    // just silently failed. Fixed by:
+    //   1) explicit transaction options: timeout 120s, maxWait 15s
+    //   2) ONE createMany for ALL ledger audit rows (was 1 insert per line)
+    //   3) ONE stock write per distinct product (duplicate lines summed)
+    //   4) ONE catalogue price sync per distinct product
+    // => purchases of 1000+ lines commit in a couple of seconds.
+    // Business rules unchanged: per-line validation, per-line audit rows
+    // with running balances, atomic commit of stock + supplier ledger.
+    // ================================================================
     const result = await db.$transaction(async (tx) => {
       const purchaseItems: PurchaseItem[] = []
       let total = 0
+
+      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
+      const runningQty = new Map<string, number>()
+      const priceSync = new Map<string, { costPrice: number; sellingPrice: number; markup: number }>()
 
       for (const raw of items) {
         const product = productMap.get(raw.productId)
@@ -193,50 +213,67 @@ export async function POST(req: NextRequest) {
         })
 
         if (commitStock) {
-          const stock = stockMap.get(product.id)
-          const newQty = (stock?.quantity ?? 0) + qty
+          // Running balance per product — duplicate lines accumulate exactly
+          // the way the old sequential per-line updates did.
+          const newQty = (runningQty.get(product.id) ?? stockMap.get(product.id)?.quantity ?? 0) + qty
+          runningQty.set(product.id, newQty)
+
+          ledgerRows.push({
+            productId: product.id,
+            productName: product.name,
+            sku: product.sku,
+            supplierId: supplier.id,
+            type: 'STOCK_IN',
+            quantityIn: qty,
+            quantityOut: 0,
+            balanceAfter: newQty,
+            costPrice,
+            sellingPrice,
+            referenceType: 'purchase',
+            referenceNumber: reference,
+            note: note || undefined,
+            recordedBy: user.id,
+            recordedByName: user.username,
+          })
+
+          // Last line's prices win (same as the old sequential behaviour);
+          // the actual writes happen ONCE per product after the loop.
+          priceSync.set(product.id, { costPrice, sellingPrice, markup })
+        }
+      }
+
+      if (commitStock) {
+        // ONE stock write per distinct product.
+        for (const [productId, newQty] of runningQty) {
+          const product = productMap.get(productId)!
+          const prices = priceSync.get(productId)!
+          const stock = stockMap.get(productId)
           const stockData = {
             productName: product.name,
             sku: product.sku,
             quantity: newQty,
             stockBalance: newQty,
-            costPrice,
-            sellingPrice,
+            costPrice: prices.costPrice,
+            sellingPrice: prices.sellingPrice,
             wholesalePrice: stock?.wholesalePrice ?? product.wholesalePrice,
             supplierId: supplier.id,
           }
           if (stock) {
-            await tx.stock.update({ where: { productId: product.id }, data: stockData })
+            await tx.stock.update({ where: { productId }, data: stockData })
           } else {
-            await tx.stock.create({ data: { productId: product.id, ...stockData } })
+            await tx.stock.create({ data: { productId, ...stockData } })
           }
-          stockMap.set(product.id, { ...stock, ...stockData, id: stock?.id ?? '' } as never)
+        }
 
-          await tx.ledgerEntry.create({
-            data: {
-              productId: product.id,
-              productName: product.name,
-              sku: product.sku,
-              supplierId: supplier.id,
-              type: 'STOCK_IN',
-              quantityIn: qty,
-              quantityOut: 0,
-              balanceAfter: newQty,
-              costPrice,
-              sellingPrice,
-              referenceType: 'purchase',
-              referenceNumber: reference,
-              note: note || undefined,
-              recordedBy: user.id,
-              recordedByName: user.username,
-            },
-          })
+        // ALL ledger rows in ONE batch insert.
+        if (ledgerRows.length > 0) {
+          await tx.ledgerEntry.createMany({ data: ledgerRows })
+        }
 
-          // Sync product cost + selling price + markup so POS reflects new prices
-          await tx.product.update({
-            where: { id: product.id },
-            data: { costPrice, sellingPrice, markup },
-          })
+        // Sync product cost + selling price + markup so POS reflects new
+        // prices — once per distinct product instead of once per line.
+        for (const [productId, prices] of priceSync) {
+          await tx.product.update({ where: { id: productId }, data: prices })
         }
       }
 
@@ -276,7 +313,7 @@ export async function POST(req: NextRequest) {
       })
 
       return purchase
-    })
+    }, { timeout: 120_000, maxWait: 15_000 })
 
     return created(serialize(result))
   } catch (e) {

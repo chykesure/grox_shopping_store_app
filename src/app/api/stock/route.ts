@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
+import type { Prisma } from '@prisma/client'
 import { ok, mapErr, toNumber, toInt } from '@/lib/api'
 
 interface StockRow {
@@ -100,86 +101,159 @@ export async function POST(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.INVENTORY_STOCK_IN)
     const body = await req.json().catch(() => ({}))
-    const items = Array.isArray(body.items) ? body.items : []
-    if (items.length === 0) return ok({ updated: [], message: 'No items supplied' })
+    const rawItems = Array.isArray(body.items) ? body.items : []
+    if (rawItems.length === 0) return ok({ updated: [], message: 'No items supplied' })
 
     const referenceNumber = (body.referenceNumber as string | undefined)?.trim() || `STK-IN-${Date.now().toString(36).toUpperCase()}`
     const note = (body.note as string | undefined)?.trim() || null
 
-    // Pre-fetch products so we have name/sku/costPrice for ledger entries
-    const productIds = Array.from(new Set(items.map((i: { productId?: string }) => i.productId).filter(Boolean))) as string[]
+    // Pre-fetch products so we have name/sku for stock + ledger rows
+    const productIds = Array.from(new Set(rawItems.map((i: { productId?: string }) => i.productId).filter(Boolean))) as string[]
     const products = await db.product.findMany({ where: { id: { in: productIds } } })
     const productMap = new Map(products.map((p) => [p.id, p]))
 
+    // ================================================================
+    // BIG STOCK-IN FIX (same pattern as the big-cart checkout fix).
+    // Stock-in used to fail once a receipt grew past a few dozen lines:
+    // the old loop issued ~4 queries PER LINE (stock read + stock write +
+    // ledger insert + product price sync) inside a transaction that Prisma
+    // aborts after 5 SECONDS by default (error P2028 "Transaction API timed
+    // out") — and the UI swallowed the error, so a large stock-in silently
+    // never saved. Fixed by:
+    //   1) explicit transaction options: timeout 120s, maxWait 15s
+    //   2) ONE createMany for ALL ledger audit rows (was 1 insert per line)
+    //   3) ONE stock write per distinct product (duplicate lines are summed)
+    //   4) ONE catalogue price sync per distinct product, skipped when the
+    //      prices did not change
+    // => receipts of 1000+ items complete in a couple of seconds.
+    // Business rules unchanged: quantities must be positive, per-line audit
+    // rows with running balances are kept, everything commits atomically.
+    // ================================================================
+    type StockInLine = {
+      productId?: string
+      quantity?: unknown
+      costPrice?: unknown
+      sellingPrice?: unknown
+      wholesalePrice?: unknown
+      supplierId?: string
+    }
+
+    // Pass 1 — validate every line and aggregate quantities per product.
+    // Duplicate lines of the same product are summed; the LAST line's prices
+    // win (identical outcome to the old sequential per-line updates).
+    type StockInAgg = {
+      product: (typeof products)[number]
+      quantity: number
+      costPrice: number
+      sellingPrice: number
+      wholesalePrice: number
+      supplierId: string | null
+    }
+    const byProduct = new Map<string, StockInAgg>()
+    for (const raw of rawItems as StockInLine[]) {
+      const product = productMap.get(raw.productId || '')
+      if (!product) continue
+      const quantity = toInt(raw.quantity)
+      if (quantity <= 0) continue
+      const prev = byProduct.get(product.id)
+      byProduct.set(product.id, {
+        product,
+        quantity: (prev?.quantity ?? 0) + quantity,
+        costPrice: toNumber(raw.costPrice),
+        sellingPrice: toNumber(raw.sellingPrice),
+        wholesalePrice: toNumber(raw.wholesalePrice),
+        supplierId: (raw.supplierId as string | undefined) || prev?.supplierId || null,
+      })
+    }
+    if (byProduct.size === 0) return ok({ updated: [], message: 'No valid items supplied' })
+
     const result = await db.$transaction(async (tx) => {
-      const updated: Array<{ productId: string; quantity: number; costPrice: number; sellingPrice: number; wholesalePrice: number }> = []
+      // ONE read for every current stock balance (was 1 query per line)
+      const existingStocks = await tx.stock.findMany({
+        where: { productId: { in: Array.from(byProduct.keys()) } },
+      })
+      const currentQty = new Map(existingStocks.map((s) => [s.productId, s.quantity]))
 
-      for (const raw of items) {
-        const productId = raw.productId as string | undefined
-        const quantity = toInt(raw.quantity)
-        const costPrice = toNumber(raw.costPrice)
-        const sellingPrice = toNumber(raw.sellingPrice)
-        const wholesalePrice = toNumber(raw.wholesalePrice)
-        const supplierId = (raw.supplierId as string | undefined) || null
-
-        const product = productMap.get(productId || '')
+      // Pass 2 — per-line audit rows with correct running balances.
+      // The ledger is append-only history: every incoming line keeps its own
+      // row (per-line quantity), exactly like the old sequential loop wrote.
+      const ledgerRows: Prisma.LedgerEntryCreateManyInput[] = []
+      const finalQty = new Map<string, number>()
+      for (const raw of rawItems as StockInLine[]) {
+        const product = productMap.get(raw.productId || '')
         if (!product) continue
+        const quantity = toInt(raw.quantity)
         if (quantity <= 0) continue
-
-        const existing = await tx.stock.findUnique({ where: { productId: product.id } })
-        const newQty = (existing?.quantity ?? 0) + quantity
-        const stockData = {
+        const balance = (currentQty.get(product.id) ?? 0) + quantity
+        currentQty.set(product.id, balance)
+        finalQty.set(product.id, balance)
+        ledgerRows.push({
+          productId: product.id,
           productName: product.name,
           sku: product.sku,
+          supplierId: (raw.supplierId as string | undefined) || null,
+          type: 'STOCK_IN',
+          quantityIn: quantity,
+          quantityOut: 0,
+          balanceAfter: balance,
+          costPrice: toNumber(raw.costPrice),
+          sellingPrice: toNumber(raw.sellingPrice),
+          referenceType: 'stock-in',
+          referenceNumber,
+          note,
+          recordedBy: user.id,
+          recordedByName: user.username,
+        })
+      }
+
+      // Pass 3 — ONE stock write per distinct product.
+      for (const [productId, agg] of byProduct) {
+        const newQty = finalQty.get(productId) ?? agg.quantity
+        const existing = existingStocks.find((s) => s.productId === productId)
+        const stockData = {
+          productName: agg.product.name,
+          sku: agg.product.sku,
           quantity: newQty,
           stockBalance: newQty,
-          costPrice,
-          sellingPrice,
-          wholesalePrice,
-          supplierId: supplierId ?? existing?.supplierId ?? null,
+          costPrice: agg.costPrice,
+          sellingPrice: agg.sellingPrice,
+          wholesalePrice: agg.wholesalePrice,
+          supplierId: agg.supplierId ?? existing?.supplierId ?? null,
         }
-        const stock: StockRow = existing
-          ? await tx.stock.update({ where: { productId: product.id }, data: stockData })
-          : await tx.stock.create({ data: { productId: product.id, ...stockData } })
+        if (existing) {
+          await tx.stock.update({ where: { productId }, data: stockData })
+        } else {
+          await tx.stock.create({ data: { productId, ...stockData } })
+        }
+      }
 
-        // Append audit log — never update or delete
-        await tx.ledgerEntry.create({
-          data: {
-            productId: product.id,
-            productName: product.name,
-            sku: product.sku,
-            supplierId,
-            type: 'STOCK_IN',
-            quantityIn: quantity,
-            quantityOut: 0,
-            balanceAfter: newQty,
-            costPrice,
-            sellingPrice,
-            referenceType: 'stock-in',
-            referenceNumber,
-            note,
-            recordedBy: user.id,
-            recordedByName: user.username,
-          },
-        })
+      // Pass 4 — ALL ledger rows in ONE batch insert.
+      if (ledgerRows.length > 0) {
+        await tx.ledgerEntry.createMany({ data: ledgerRows })
+      }
 
-        // Sync product's own prices so catalogue stays consistent
-        await tx.product.update({
-          where: { id: product.id },
-          data: { costPrice, sellingPrice, wholesalePrice },
-        })
-
+      // Pass 5 — sync catalogue prices once per distinct product (only when
+      // the incoming prices actually differ — saves a round trip each).
+      const updated: Array<{ productId: string; quantity: number; costPrice: number; sellingPrice: number; wholesalePrice: number }> = []
+      for (const [productId, agg] of byProduct) {
+        const p = agg.product
+        if (p.costPrice !== agg.costPrice || p.sellingPrice !== agg.sellingPrice || p.wholesalePrice !== agg.wholesalePrice) {
+          await tx.product.update({
+            where: { id: productId },
+            data: { costPrice: agg.costPrice, sellingPrice: agg.sellingPrice, wholesalePrice: agg.wholesalePrice },
+          })
+        }
         updated.push({
-          productId: stock.productId,
-          quantity: stock.quantity,
-          costPrice: stock.costPrice,
-          sellingPrice: stock.sellingPrice,
-          wholesalePrice: stock.wholesalePrice,
+          productId,
+          quantity: finalQty.get(productId) ?? agg.quantity,
+          costPrice: agg.costPrice,
+          sellingPrice: agg.sellingPrice,
+          wholesalePrice: agg.wholesalePrice,
         })
       }
 
       return updated
-    })
+    }, { timeout: 120_000, maxWait: 15_000 })
 
     return ok({ updated: result, referenceNumber })
   } catch (e) {

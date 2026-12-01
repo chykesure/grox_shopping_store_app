@@ -99,7 +99,9 @@ export default function StockMovementsPage() {
   const [productSearch, setProductSearch] = React.useState("");
   const [showProductDropdown, setShowProductDropdown] = React.useState(false);
   const [quantity, setQuantity] = React.useState("");
-  const [reason, setReason] = React.useState(COMMON_REASONS[0]);
+  // Free-text reason — the user types their own wording; the quick-pick
+  // chips below the input just fill it in for speed.
+  const [reason, setReason] = React.useState("");
   const [reference, setReference] = React.useState("");
 
   const [search, setSearch] = React.useState("");
@@ -159,15 +161,15 @@ export default function StockMovementsPage() {
     e.preventDefault();
     if (!selectedProduct) { toast.error("Please select a product"); return; }
     if (!quantity || parseInt(quantity, 10) <= 0) { toast.error("Quantity must be a positive number"); return; }
-    if (!reason) { toast.error("Reason is required"); return; }
+    if (!reason.trim()) { toast.error("Reason is required"); return; }
     setSubmitting(true);
     try {
       await api.post("/api/stock-movements", {
         productId: selectedProduct.id, type: "out",
-        quantity: parseInt(quantity, 10), reason, reference: reference || undefined,
+        quantity: parseInt(quantity, 10), reason: reason.trim(), reference: reference || undefined,
       });
       toast.success("Movement recorded successfully");
-      setSelectedProduct(null); setProductSearch(""); setQuantity(""); setReference(""); setReason(COMMON_REASONS[0]);
+      setSelectedProduct(null); setProductSearch(""); setQuantity(""); setReference(""); setReason("");
       await fetchMovements();
     } catch (e: any) {
       toast.error(e.message || "Failed to record movement");
@@ -262,11 +264,16 @@ export default function StockMovementsPage() {
                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Type</Label>
                         <Select value="out" disabled><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="out">OUT (Damaged/Lost/Issued)</SelectItem></SelectContent></Select>
                       </div>
-                      <div>
-                        <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reason</Label>
-                        <Select value={reason} onValueChange={setReason}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent>{COMMON_REASONS.map((r) => (<SelectItem key={r} value={r}>{r}</SelectItem>))}</SelectContent></Select>
-                      </div>
                       <div className="md:col-span-2">
+                        <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reason — type your own, or tap a quick reason</Label>
+                        <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. 3 crates of Coke leaked in the store overnight" maxLength={200} className="h-9 text-sm" required />
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {COMMON_REASONS.map((r) => (
+                            <button key={r} type="button" onClick={() => setReason(r)} className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${reason === r ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground"}`}>{r}</button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Reference (optional)</Label>
                         <Input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="PO-123, Batch-456, etc." maxLength={100} className="h-9 text-sm" />
                       </div>
