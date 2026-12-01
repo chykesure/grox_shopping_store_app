@@ -96,7 +96,7 @@ interface ReportsViewProps {
 }
 
 export function ReportsView({ initialTab }: ReportsViewProps) {
-  const { user, permissions } = useAuth()
+  const {user, permissions } = useAuth()
   const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
   const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
   const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY, permissions)
@@ -230,36 +230,26 @@ function SalesReportTab() {
       if (endDate) base.endDate = endDate
       if (paymentMode && paymentMode !== 'ALL') base.paymentMode = paymentMode
       const cashierFilter = cashierName && cashierName !== 'ALL' ? { cashierName } : {}
+      // Breakdown always lists every cashier, so the dropdown stays complete
       const breakdownQ: Record<string, string> = { ...base }
       delete breakdownQ.cashierName
-
-      // Use allSettled so one failed call doesn't block the others
-      const results = await Promise.allSettled([
-        api.get<Summary>('/api/sales', { query: { startDate: TODAY, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-        api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-        api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-        api.get<Summary>('/api/sales', { query: { ...base, summaryOnly: '1', ...cashierFilter } }),
-        api.get<{ cashiers: CashierBreakdownRow[] }>('/api/sales', { query: { ...breakdownQ, cashierBreakdown: '1' } }),
-      ])
-
-      if (cancelled) return
-
-      // Extract results — each is { status: 'fulfilled', value: ... } or { status: 'rejected' }
-      const todayRes = results[0].status === 'fulfilled' ? results[0].value : null
-      const weekRes = results[1].status === 'fulfilled' ? results[1].value : null
-      const monthRes = results[2].status === 'fulfilled' ? results[2].value : null
-      const rangeRes = results[3].status === 'fulfilled' ? results[3].value : null
-      const cashierRes = results[4].status === 'fulfilled' ? results[4].value : null
-
-      setCardStats({
-        today: todayRes,
-        week: weekRes,
-        month: monthRes,
-      })
-      setRangeStats(rangeRes)
-      setCashiers(cashierRes?.cashiers || [])
-
-      if (!cancelled) setCardsLoading(false)
+      try {
+        const [todayRes, weekRes, monthRes, rangeRes, cashierRes] = await Promise.all([
+          api.get<Summary>('/api/sales', { query: { startDate: TODAY, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
+          api.get<Summary>('/api/sales', { query: { ...base, summaryOnly: '1', ...cashierFilter } }),
+          api.get<{ cashiers: CashierBreakdownRow[] }>('/api/sales', { query: { ...breakdownQ, cashierBreakdown: '1' } }),
+        ])
+        if (cancelled) return
+        setCardStats({ today: todayRes, week: weekRes, month: monthRes })
+        setRangeStats(rangeRes)
+        setCashiers(cashierRes.cashiers || [])
+      } catch {
+        // toast handled by fetcher
+      } finally {
+        if (!cancelled) setCardsLoading(false)
+      }
     }
     load()
     return () => { cancelled = true }
@@ -653,35 +643,35 @@ function SalesReportTab() {
                   ) : !selectedSale.items || selectedSale.items.length === 0 ? (
                     <div className="text-xs text-muted-foreground py-3">No item details recorded for this sale.</div>
                   ) : (
-                    <div className="rounded-md border border-border/40 overflow-hidden">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Product</TableHead>
-                            <TableHead className="text-right">Qty</TableHead>
-                            <TableHead className="text-right">Price</TableHead>
-                            <TableHead className="text-right">Subtotal</TableHead>
+                  <div className="rounded-md border border-border/40 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Product</TableHead>
+                          <TableHead className="text-right">Qty</TableHead>
+                          <TableHead className="text-right">Price</TableHead>
+                          <TableHead className="text-right">Subtotal</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {selectedSale.items.map((it, idx) => (
+                          <TableRow key={idx}>
+                            <TableCell>
+                              <div className="text-sm">{it.productName}</div>
+                              <div className="text-[10px] text-muted-foreground font-mono">{it.sku}</div>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {it.type === 'WHOLESALE' && it.packCount
+                                ? `${it.packCount}×${(it.quantity / it.packCount).toFixed(0)}`
+                                : it.quantity}
+                            </TableCell>
+                            <TableCell className="text-right">{formatNGN(it.price)}</TableCell>
+                            <TableCell className="text-right font-medium">{formatNGN(it.subtotal)}</TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {selectedSale.items.map((it, idx) => (
-                            <TableRow key={idx}>
-                              <TableCell>
-                                <div className="text-sm">{it.productName}</div>
-                                <div className="text-[10px] text-muted-foreground font-mono">{it.sku}</div>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {it.type === 'WHOLESALE' && it.packCount
-                                  ? `${it.packCount}×${(it.quantity / it.packCount).toFixed(0)}`
-                                  : it.quantity}
-                              </TableCell>
-                              <TableCell className="text-right">{formatNGN(it.price)}</TableCell>
-                              <TableCell className="text-right font-medium">{formatNGN(it.subtotal)}</TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
                   )}
                 </div>
 
