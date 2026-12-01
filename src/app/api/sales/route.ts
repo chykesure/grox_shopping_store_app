@@ -1,15 +1,8 @@
-// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?cashierName,
-//      ?paymentMode, ?status, ?page, ?limit — plus three lightweight modes used by the
-//      Reports module:
-//        ?summaryOnly=1       -> SQL aggregate only: { totalSales, totalTransactions }
-//        ?cashierBreakdown=1  -> per-cashier totals for the filter (SQL groupBy)
-//        ?rowsOnly=1          -> ALL matching sales WITHOUT items parsing/enrichment
-//                                (Reports table shows every sale in the range; the
-//                                detail drawer fetches items on click instead)
+// GET  /api/sales — list sales. Supports ?startDate, ?endDate, ?cashierId, ?paymentMode, ?status, ?page, ?limit.
 // POST /api/sales — create sale. The critical transactional flow.
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { requirePermission } from '@/lib/auth'
+import { requirePermission, userHasPermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
 import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
 import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
@@ -81,52 +74,6 @@ function serialize(s: {
   }
 }
 
-// Light row for the Reports table: every column except the heavy `items` JSON.
-// The Reports drawer loads items on demand from /api/sales/[invoiceNumber],
-// so shipping items with every row would only slow the table down.
-const LIGHT_SALE_SELECT = {
-  id: true,
-  invoiceNumber: true,
-  subtotal: true,
-  discount: true,
-  total: true,
-  paymentMode: true,
-  customerId: true,
-  customerName: true,
-  cashierId: true,
-  cashierName: true,
-  status: true,
-  note: true,
-  createdAt: true,
-  updatedAt: true,
-} as const
-
-function lightSaleRow(s: {
-  id: string
-  invoiceNumber: string
-  subtotal: number
-  discount: number
-  total: number
-  paymentMode: string
-  customerId: string | null
-  customerName: string | null
-  cashierId: string | null
-  cashierName: string | null
-  status: string
-  note: string | null
-  createdAt: Date
-  updatedAt: Date
-}) {
-  return {
-    ...s,
-    items: [], // intentionally empty — fetched on demand by the drawer
-    paymentMode: s.paymentMode as PaymentMode,
-    status: s.status as SaleStatus,
-    createdAt: s.createdAt.toISOString(),
-    updatedAt: s.updatedAt.toISOString(),
-  }
-}
-
 // MongoDB fallback — loads products.json to get costPrice for legacy sales
 // whose productIds are MongoDB ObjectIds that don't match SQLite cuids.
 function loadMongoProductFallback(): Map<string, { costPrice: number; name?: string; sku?: string | null }> | null {
@@ -161,10 +108,9 @@ function loadMongoProductFallback(): Map<string, { costPrice: number; name?: str
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.REPORTS_SALES)
+    const user = await requirePermission(PERMISSIONS.REPORTS_SALES)
     const { searchParams } = new URL(req.url)
     const cashierId = searchParams.get('cashierId') || undefined
-    const cashierName = searchParams.get('cashierName') || undefined
     const paymentMode = searchParams.get('paymentMode') || undefined
     const status = searchParams.get('status') || undefined
     const search = searchParams.get('search') || undefined
@@ -175,119 +121,11 @@ export async function GET(req: NextRequest) {
 
     const where: Record<string, unknown> = {}
     if (cashierId) where.cashierId = cashierId
-    if (cashierName) where.cashierName = cashierName
     if (paymentMode) where.paymentMode = paymentMode
     if (status) where.status = status
     const dr = dateRange(start, end)
     if (dr) where.createdAt = dr
 
-    // NOTE: the text `search` filter is intentionally NOT put into `where`
-    // here. Prisma's `contains` is case-sensitive on PostgreSQL, so a SQL-side
-    // filter would behave differently on SQLite vs Supabase. The lightweight
-    // Reports modes below resolve search in JS instead (identical results on
-    // both databases); the default paginated path at the bottom applies it
-    // SQL-side exactly as before.
-
-    // ===== Lightweight modes for the Reports module (return early) =========
-    const summaryOnly = searchParams.get('summaryOnly') === '1'
-    const cashierBreakdown = searchParams.get('cashierBreakdown') === '1'
-    const rowsOnly = searchParams.get('rowsOnly') === '1'
-
-    // Card totals (Today / This Week / This Month / Custom): one fast SQL
-    // aggregate, no rows, no items parsing.
-    if (summaryOnly) {
-      const agg = await db.sale.aggregate({
-        where,
-        _sum: { total: true },
-        _count: { _all: true },
-      })
-      return ok({ totalSales: agg._sum.total || 0, totalTransactions: agg._count._all })
-    }
-
-    // "Who sold what" — per-cashier totals for the selected range. Also feeds
-    // the cashier filter dropdown (works even for legacy sales whose cashier
-    // id no longer matches a user, because it groups by name as well).
-    if (cashierBreakdown) {
-      const grouped = await db.sale.groupBy({
-        by: ['cashierId', 'cashierName'],
-        where,
-        _sum: { total: true },
-        _count: { _all: true },
-        orderBy: { _sum: { total: 'desc' } },
-      })
-      return ok({
-        cashiers: grouped.map((g) => ({
-          cashierId: g.cashierId,
-          cashierName: g.cashierName,
-          total: g._sum.total || 0,
-          count: g._count._all,
-        })),
-      })
-    }
-
-    // Paginated table for the Reports date range. The UI picks a page size
-    // (10 / 50 / 100 / 200 / 500 / 1000) and only that slice crosses the wire,
-    // so even multi-year ranges stay fast. Rows are LIGHT (no items JSON) —
-    // the drawer fetches the complete sale (items, customer, cashier) from
-    // /api/sales/[invoiceNumber] when a row is clicked.
-    if (rowsOnly) {
-      const pageSize = Math.min(Math.max(toInt(searchParams.get('pageSize'), 50), 1), 50000)
-
-      // Text search is resolved SERVER-SIDE so it works while paginated, and
-      // case-insensitively on BOTH SQLite and PostgreSQL (see NOTE above):
-      // every whitespace-separated token must appear in the invoice / customer
-      // / cashier haystack — same matching rules as the POS product search.
-      if (search) {
-        const [candidates, aggregate] = await Promise.all([
-          db.sale.findMany({
-            where,
-            orderBy: { createdAt: 'desc' },
-            select: LIGHT_SALE_SELECT,
-          }),
-          db.sale.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
-        ])
-        const tokens = search.toLowerCase().split(/\s+/).filter(Boolean)
-        const matched = candidates.filter((s) => {
-          const hay = `${s.invoiceNumber} ${s.customerName ?? ''} ${s.cashierName ?? ''}`.toLowerCase()
-          return tokens.every((t) => hay.includes(t))
-        })
-        const startIdx = (page - 1) * pageSize
-        return ok({
-          items: matched.slice(startIdx, startIdx + pageSize).map(lightSaleRow),
-          total: matched.length,
-          page,
-          pageSize,
-          stats: {
-            totalSales: aggregate._sum.total || 0,
-            totalTransactions: aggregate._count._all,
-          },
-        })
-      }
-
-      const [rows, total, aggregate] = await Promise.all([
-        db.sale.findMany({
-          where,
-          orderBy: { createdAt: 'desc' },
-          skip: (page - 1) * pageSize,
-          take: pageSize,
-          select: LIGHT_SALE_SELECT,
-        }),
-        db.sale.count({ where }),
-        db.sale.aggregate({ where, _sum: { total: true }, _count: { _all: true } }),
-      ])
-      return ok({
-        items: rows.map(lightSaleRow),
-        total,
-        page,
-        pageSize,
-        stats: {
-          totalSales: aggregate._sum.total || 0,
-          totalTransactions: aggregate._count._all,
-        },
-      })
-    }
-
-    // Default path (Sales History view): SQL-side search filter, unchanged.
     if (search) {
       where.OR = [
         { invoiceNumber: { contains: search } },
@@ -408,38 +246,47 @@ export async function GET(req: NextRequest) {
     let totalCost = 0
     let totalItemsSold = 0
 
-    // SAFEGUARD: Skip the expensive items-parsing for very large ranges.
-    // For >5000 matching sales, parsing every items JSON takes too long.
-    // The basic stats (totalSales, transactions, avgOrder) are already
-    // computed from the SQL aggregate above — only cost/profit are skipped.
-    if (total <= 5000) {
-      const allItemsRows = await db.sale.findMany({
-        where,
-        select: { items: true },
-      })
-
-      for (const row of allItemsRows) {
-        try {
-          const parsed = JSON.parse(row.items)
-          if (Array.isArray(parsed)) {
-            for (const item of parsed) {
-              const it = typeof item === 'string'
-                ? (() => { try { return JSON.parse(item) } catch { return null } })()
-                : item
-              if (!it) continue
-              totalItemsSold += 1
-              const p = productMap.get(it.productId)
-              if (p) {
-                totalCost += (it.quantity || 0) * ((p as any).costPrice || 0)
-              } else if (it.price && costByPrice.has(it.price)) {
-                totalCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
+    // FIX: Total Cost used to be 0 (and Total Profit therefore equal to Total
+    // Sales) whenever the filtered range held more than 5000 sales — the old
+    // code SKIPPED the cost scan entirely for big ranges. The scan is now
+    // chunked (batches of 1000 rows) so any range size gets real cost data.
+    // 20k sales ≈ well under a second locally.
+    const SCAN_BATCH = 1000
+    const SCAN_LIMIT = 100000 // safety valve for pathological ranges
+    if (total <= SCAN_LIMIT) {
+      for (let skip = 0; skip < total; skip += SCAN_BATCH) {
+        const batch = await db.sale.findMany({
+          where,
+          select: { items: true },
+          orderBy: { createdAt: 'desc' },
+          skip,
+          take: SCAN_BATCH,
+        })
+        for (const row of batch) {
+          try {
+            const parsed = JSON.parse(row.items)
+            if (Array.isArray(parsed)) {
+              for (const item of parsed) {
+                const it = typeof item === 'string'
+                  ? (() => { try { return JSON.parse(item) } catch { return null } })()
+                  : item
+                if (!it) continue
+                totalItemsSold += 1
+                const p = productMap.get(it.productId)
+                if (p) {
+                  totalCost += (it.quantity || 0) * ((p as any).costPrice || 0)
+                } else if (it.price && costByPrice.has(it.price)) {
+                  totalCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
+                }
               }
             }
-          }
-        } catch { }
+          } catch { }
+        }
+        // stop early if we ran past the end while filters are changing
+        if (batch.length < SCAN_BATCH) break
       }
     } else {
-      // For large ranges: approximate items sold from the current page
+      // For beyond-safety-valve ranges: approximate items sold from the current page
       const avgItemsPerPage = serialized.length > 0
         ? serialized.reduce((a, s) => a + (s.items?.length || 0), 0) / serialized.length
         : 0
@@ -449,19 +296,29 @@ export async function GET(req: NextRequest) {
     const totalProfit = totalSalesSum - totalCost
     const avgOrder = totalTransactions > 0 ? totalSalesSum / totalTransactions : 0
 
+    // ===== Sensitive money totals are permission-gated =====
+    // Sales History requests pass totals=1; callers without the
+    // "Sales History Totals" permission get stats: null (no figures at all).
+    // Other pages (e.g. Reports, which builds its own cards from rows) are
+    // unaffected because they don't send totals=1.
+    const wantsTotals = searchParams.get('totals') === '1'
+    const statsAllowed = !wantsTotals || (await userHasPermission(user, PERMISSIONS.SALES_TOTALS_VIEW))
+
     return ok({
       items: serialized,
       total,
       page,
       limit,
-      stats: {
-        totalSales: totalSalesSum,
-        totalTransactions,
-        avgOrder,
-        totalItemsSold,
-        totalCost,
-        totalProfit,
-      },
+      stats: statsAllowed
+        ? {
+            totalSales: totalSalesSum,
+            totalTransactions,
+            avgOrder,
+            totalItemsSold,
+            totalCost,
+            totalProfit,
+          }
+        : null,
     })
   } catch (e) {
     return mapErr(e)

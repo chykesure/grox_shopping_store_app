@@ -18,7 +18,8 @@
 // Returns the resolved range so the frontend can display "Oct 1 – Oct 31, 2026".
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { requireUser } from '@/lib/auth'
+import { requirePermission } from '@/lib/auth'
+import { PERMISSIONS } from '@/lib/constants'
 import { ok, mapErr, toYMD, toDate } from '@/lib/api'
 import type { SaleItem } from '@/lib/types'
 
@@ -147,7 +148,10 @@ function bucketKeys(start: Date, end: Date, bucket: 'day' | 'week' | 'month'): s
 
 export async function GET(req: NextRequest) {
   try {
-    await requireUser()
+    // Dashboard Access is a grantable permission — the dashboard exposes stock
+    // value, outstanding credit and revenue figures, so roles without
+    // "Dashboard Access" (Roles & Permissions) are rejected here.
+    await requirePermission(PERMISSIONS.DASHBOARD_VIEW)
 
     const { searchParams } = new URL(req.url)
     const range = (searchParams.get('range') as RangeKey) || '30d'

@@ -31,7 +31,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import { api } from '@/lib/fetcher'
-import { formatNGN, formatNGNCompact, formatNumber, formatDateTime } from '@/lib/constants'
+import { formatNGN, formatNGNCompact, formatNumber, formatDateTime, PERMISSIONS, hasPermission } from '@/lib/constants'
+import { useAuth } from '@/components/auth-provider'
 import { useAppStore } from '@/lib/store'
 
 type RangeKey = 'today' | '7d' | '30d' | 'month' | 'custom' | 'all'
@@ -106,6 +107,11 @@ function toISODate(d: Date): string {
 
 export function DashboardView() {
   const { setActiveView } = useAppStore()
+  const { user, permissions } = useAuth()
+  // Dashboard Access is now a grantable permission (Roles & Permissions).
+  // It shows stock value, outstanding credit and revenue — figures the owner
+  // may want to keep private from managers/cashiers.
+  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.DASHBOARD_VIEW, permissions)
 
   // Default to "all" so a freshly-imported database (which may have no sales
   // in the last 30 days) still shows meaningful data on first load.
@@ -132,6 +138,7 @@ export function DashboardView() {
   }, [range, paymentMode, startDate, endDate])
 
   React.useEffect(() => {
+    if (!canView) return
     setLoading(true)
     api
       .get<DashboardData>(buildUrl())
@@ -140,7 +147,7 @@ export function DashboardView() {
         setLoading(false)
       })
       .catch(() => setLoading(false))
-  }, [buildUrl, refreshKey])
+  }, [buildUrl, refreshKey, canView])
 
   const handleRefresh = () => setRefreshKey((k) => k + 1)
 
@@ -152,6 +159,19 @@ export function DashboardView() {
       setStartDate(toISODate(s))
       setEndDate(toISODate(new Date()))
     }
+  }
+
+  if (!canView) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-center">
+        <AlertTriangle className="h-12 w-12 text-muted-foreground mb-3" />
+        <h3 className="text-lg font-semibold">Access restricted</h3>
+        <p className="text-sm text-muted-foreground mt-1 max-w-sm">
+          You don't have permission to view the Dashboard. It contains sensitive
+          business figures — the owner can grant access from Roles &amp; Permissions.
+        </p>
+      </div>
+    )
   }
 
   if (loading || !data) {

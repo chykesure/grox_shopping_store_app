@@ -116,6 +116,15 @@ export const PERMISSIONS = {
   REPORTS_REVENUE: 'reports:revenue',
   REPORTS_INVENTORY: 'reports:inventory',
   REPORTS_TOP_PRODUCTS: 'reports:top_products',
+  // ↓↓↓ NEW: sensitive-figures permissions ↓↓↓
+  // SALES_TOTALS_VIEW — the money summary strip in Sales History
+  // (Total Sales / Total Cost / Total Profit / Avg Order). Only roles that
+  // are explicitly granted this key may see those figures.
+  SALES_TOTALS_VIEW: 'reports:sales_totals',
+
+  // Dashboard — the KPI dashboard shows stock value, outstanding credit,
+  // revenue trend etc. Grant per role in Roles & Permissions.
+  DASHBOARD_VIEW: 'dashboard:view',
 
   // ERP
   ERP_ACCOUNTS: 'erp:accounts',
@@ -171,7 +180,10 @@ const MANAGER_PERMISSIONS: string[] = [
   PERMISSIONS.INVENTORY_STOCK_MOVEMENTS,
   PERMISSIONS.INVENTORY_TRANSACTIONS,
   PERMISSIONS.REPORTS_SALES,
-  PERMISSIONS.REPORTS_REVENUE,
+  // NOTE: REPORTS_REVENUE (Revenue module) is intentionally NOT granted to
+  // MANAGER by default — the owner does not want managers seeing revenue
+  // amounts. Grant it to a role from Roles & Permissions when needed.
+  // NOTE: DASHBOARD_VIEW is also not granted to MANAGER by default.
   PERMISSIONS.REPORTS_TOP_PRODUCTS,
   PERMISSIONS.REPORTS_INVENTORY,
   PERMISSIONS.ERP_HR,
@@ -180,6 +192,9 @@ const MANAGER_PERMISSIONS: string[] = [
 
 const ADMIN_PERMISSIONS: string[] = [
   ...MANAGER_PERMISSIONS,
+  PERMISSIONS.DASHBOARD_VIEW,
+  // Owner-level: admins keep the Revenue module even though managers don't.
+  PERMISSIONS.REPORTS_REVENUE,
   PERMISSIONS.SUPPLIERS_MANAGE,
   PERMISSIONS.SUPPLIERS_LEDGER_VIEW,
   PERMISSIONS.PURCHASES_APPROVE,
@@ -198,9 +213,17 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
   SUPER_ADMIN: Object.values(PERMISSIONS),
 }
 
+// Roles that see the Sales History money totals by default when NO DB role
+// row exists. SUPER_ADMIN always has every permission. To give ADMIN/MANAGER
+// access, tick "Sales History Totals" for that role in Roles & Permissions.
+const SALES_TOTALS_ROLES = ['SUPER_ADMIN']
+
 export function hasPermission(role: string, permission: string, effectivePermissions?: string[] | null): boolean {
   if (effectivePermissions !== undefined && effectivePermissions !== null) {
     return effectivePermissions.includes(permission)
+  }
+  if (permission === PERMISSIONS.SALES_TOTALS_VIEW) {
+    return SALES_TOTALS_ROLES.includes(role)
   }
   return (ROLE_PERMISSIONS[role] || []).includes(permission)
 }
@@ -226,7 +249,7 @@ export const POS_NAV: NavGroup[] = [
     id: 'main',
     label: 'Operations',
     items: [
-      { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard' },
+      { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', permission: PERMISSIONS.DASHBOARD_VIEW },
       { id: 'pos', label: 'Point of Sale', icon: 'ScanLine', permission: PERMISSIONS.POS_SCAN },
       { id: 'sales', label: 'Sales History', icon: 'ShoppingCart', permission: PERMISSIONS.REPORTS_SALES },
       { id: 'returns', label: 'Returns', icon: 'Undo2', permission: PERMISSIONS.POS_RETURNS },

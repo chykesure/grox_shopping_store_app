@@ -8,7 +8,7 @@ import {
   ShoppingCart, Search, Download, ChevronLeft, ChevronRight,
   Calendar, AlertCircle, RefreshCw, Receipt as ReceiptIcon, Eye,
   TrendingUp, TrendingDown, Receipt, Wallet, Package2, DollarSign, Percent,
-  Banknote, Smartphone, Landmark, CreditCard, ArrowLeftRight,
+  Banknote, Smartphone, Landmark, CreditCard, ArrowLeftRight, Lock,
   Wine, Coffee, Cookie, Milk, Tag,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -77,7 +77,7 @@ interface SalesResponse {
     totalItemsSold: number
     totalCost: number
     totalProfit: number
-  }
+  } | null
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -115,6 +115,10 @@ export function SalesView() {
   const {user, permissions } = useAuth()
   const { setActiveView } = useAppStore()
   const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
+  // Money summary (Total Sales / Cost / Profit / Avg Order) is restricted:
+  // only roles granted "Sales History Totals" may see it. Server also strips
+  // the figures (stats: null) for callers without the permission.
+  const canViewTotals = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SALES_TOTALS_VIEW, permissions)
 
   const [sales, setSales] = React.useState<SaleRow[]>([])
   const [total, setTotal] = React.useState(0)
@@ -122,6 +126,8 @@ export function SalesView() {
   const [loading, setLoading] = React.useState(true)
   const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
   const [stats, setStats] = React.useState({ totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
+  // true when the server refused the totals (role lacks the permission)
+  const [totalsRestricted, setTotalsRestricted] = React.useState(false)
 
   // Filters
   const [startDate, setStartDate] = React.useState('2025-11-01')
@@ -146,7 +152,7 @@ export function SalesView() {
   const fetchSales = React.useCallback(async () => {
     setLoading(true)
     try {
-      const query: Record<string, string | number | undefined> = { page, limit: PAGE_SIZE }
+      const query: Record<string, string | number | undefined> = { page, limit: PAGE_SIZE, totals: 1 }
       if (startDate) query.startDate = startDate
       if (endDate) query.endDate = endDate + 'T23:59:59.999Z'
       if (paymentMode !== 'ALL') query.paymentMode = paymentMode
@@ -154,7 +160,12 @@ export function SalesView() {
       const res = await api.get<SalesResponse>('/api/sales', { query })
       setSales(res.items || [])
       setTotal(res.total)
-      setStats(res.stats || { totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
+      if (res.stats === null || res.stats === undefined) {
+        setTotalsRestricted(true)
+      } else {
+        setTotalsRestricted(false)
+        setStats(res.stats)
+      }
     } catch { } finally { setLoading(false) }
   }, [page, startDate, endDate, paymentMode, search])
 
@@ -192,29 +203,38 @@ export function SalesView() {
 
   return (
     <div className="space-y-4">
-      {/* Summary cards — server-side stats */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {[
-          { label: 'Total Sales', value: formatNGN(stats.totalSales), icon: TrendingUp, color: 'text-emerald-500' },
-          { label: 'Transactions', value: formatNumber(stats.totalTransactions), icon: Receipt, color: 'text-violet-500' },
-          { label: 'Avg. Order', value: formatNGN(stats.avgOrder), icon: Wallet, color: 'text-blue-500' },
-          { label: 'Items Sold', value: formatNumber(stats.totalItemsSold), icon: Package2, color: 'text-amber-500' },
-          { label: 'Total Cost', value: formatNGN(stats.totalCost || 0), icon: TrendingDown, color: 'text-rose-500' },
-          { label: 'Total Profit', value: formatNGN(stats.totalProfit || 0), icon: DollarSign, color: 'text-emerald-500' },
-        ].map((kpi, i) => (
-          <motion.div key={kpi.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
-            <Card>
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between mb-3">
-                  <div className={`rounded-lg bg-accent p-2 ${kpi.color}`}><kpi.icon className="h-4 w-4" /></div>
-                </div>
-                <div className="text-2xl font-bold tracking-tight">{kpi.value}</div>
-                <div className="text-xs text-muted-foreground mt-1">{kpi.label}</div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        ))}
-      </div>
+      {/* Summary cards — server-side stats, permission-gated */}
+      {canViewTotals && !totalsRestricted ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            { label: 'Total Sales', value: formatNGN(stats.totalSales), icon: TrendingUp, color: 'text-emerald-500' },
+            { label: 'Transactions', value: formatNumber(stats.totalTransactions), icon: Receipt, color: 'text-violet-500' },
+            { label: 'Avg. Order', value: formatNGN(stats.avgOrder), icon: Wallet, color: 'text-blue-500' },
+            { label: 'Items Sold', value: formatNumber(stats.totalItemsSold), icon: Package2, color: 'text-amber-500' },
+            { label: 'Total Cost', value: formatNGN(stats.totalCost || 0), icon: TrendingDown, color: 'text-rose-500' },
+            { label: 'Total Profit', value: formatNGN(stats.totalProfit || 0), icon: DollarSign, color: 'text-emerald-500' },
+          ].map((kpi, i) => (
+            <motion.div key={kpi.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+              <Card>
+                <CardContent className="p-5">
+                  <div className="flex items-start justify-between mb-3">
+                    <div className={`rounded-lg bg-accent p-2 ${kpi.color}`}><kpi.icon className="h-4 w-4" /></div>
+                  </div>
+                  <div className="text-2xl font-bold tracking-tight">{kpi.value}</div>
+                  <div className="text-xs text-muted-foreground mt-1">{kpi.label}</div>
+                </CardContent>
+              </Card>
+            </motion.div>
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <CardContent className="p-3 flex items-center gap-2 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5" />
+            Sales totals are hidden for your role. The owner can grant access with “Sales History Totals” in Roles &amp; Permissions.
+          </CardContent>
+        </Card>
+      )}
 
       {/* Filters */}
 

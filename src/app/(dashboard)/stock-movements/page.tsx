@@ -39,6 +39,8 @@ interface StockMovementRow {
   type: string;
   quantity: number;
   reason: string;
+  category?: string;
+  isWriteOff?: boolean;
   balanceAfter: number;
   recordedBy: string;
   reference?: string | null;
@@ -49,20 +51,40 @@ interface StockMovementRow {
 const COMMON_REASONS = [
   "Damaged Item",
   "Damaged Items",
+  "Defective",
+  "Spoilt",
+  "Leaked and got damaged",
+  "Leakage",
   "Expired",
   "Tampered by Rat",
-  "Leaked and got damaged",
+  "Lost / Missing",
   "Issued for mopping ground",
   "Officially used for cleaning",
   "Returned to supplier",
   "Other (specify in reference)",
 ];
 
+// Write-off category badges — derived from the movement reason by the API
+const CATEGORY_BADGES: Record<string, string> = {
+  DAMAGED: "bg-rose-500/15 text-rose-500 border-rose-500/30",
+  SPOILT: "bg-amber-500/15 text-amber-600 border-amber-500/30",
+  EXPIRED: "bg-orange-500/15 text-orange-600 border-orange-500/30",
+  LEAKAGE: "bg-sky-500/15 text-sky-500 border-sky-500/30",
+  DEFECTIVE: "bg-violet-500/15 text-violet-500 border-violet-500/30",
+  LOST: "bg-red-600/15 text-red-600 border-red-600/30",
+  ISSUED: "bg-slate-500/15 text-slate-500 border-slate-500/30",
+  SUPPLIER: "bg-indigo-500/15 text-indigo-500 border-indigo-500/30",
+  OTHER: "bg-muted text-muted-foreground border-border",
+};
+
 const TYPE_BADGES: Record<string, string> = {
   out: "bg-rose-500/15 text-rose-500 border-rose-500/30",
   in: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
   adjustment: "bg-amber-500/15 text-amber-500 border-amber-500/30",
 };
+
+// Mirror of the API's write-off categories (for client-side classification)
+const WRITE_OFF_SET = new Set(["DAMAGED", "SPOILT", "EXPIRED", "LEAKAGE", "DEFECTIVE", "LOST"]);
 
 
 export default function StockMovementsPage() {
@@ -91,7 +113,11 @@ export default function StockMovementsPage() {
     try {
       const query: Record<string, string> = {};
       if (search) query.search = search;
-      if (filterType !== "ALL") query.type = filterType;
+      if (filterType === "damage") {
+        query.category = "damage";
+      } else if (filterType !== "ALL") {
+        query.type = filterType;
+      }
       if (dateFrom) query.dateFrom = dateFrom;
       if (dateTo) query.dateTo = dateTo;
       const res = await api.get<{ data: StockMovementRow[] } | StockMovementRow[]>("/api/stock-movements", { query });
@@ -152,9 +178,17 @@ export default function StockMovementsPage() {
 
   const filtered = React.useMemo(() => {
     if (filterType === "ALL") return movements;
+    if (filterType === "damage") return movements.filter(m => m.isWriteOff || (m.category && WRITE_OFF_SET.has(m.category)));
     const typeLower = filterType.toLowerCase();
     return movements.filter(m => (m.type || "").toLowerCase() === typeLower);
   }, [movements, filterType]);
+
+  // Write-off summary for the current (filtered) selection
+  const writeOffStats = React.useMemo(() => {
+    const rows = filtered.filter(m => m.isWriteOff || (m.category && WRITE_OFF_SET.has(m.category)));
+    const units = rows.reduce((a, m) => a + (m.quantity || 0), 0);
+    return { entries: rows.length, units };
+  }, [filtered]);
 
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -255,7 +289,7 @@ export default function StockMovementsPage() {
                       </div>
                       <div>
                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Type</Label>
-                        <Select value={filterType} onValueChange={(v) => { setFilterType(v); setPage(1); }}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All types</SelectItem><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent></Select>
+                        <Select value={filterType} onValueChange={(v) => { setFilterType(v); setPage(1); }}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All types</SelectItem><SelectItem value="damage">Damaged / Write-offs</SelectItem><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent></Select>
                       </div>
                       <div>
                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Date from</Label>
@@ -277,9 +311,14 @@ export default function StockMovementsPage() {
               {/* Movement history table */}
               <Card>
                 <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
                     <CardTitle className="text-base flex items-center gap-2"><ArrowRightLeft className="h-4 w-4 text-primary" />Movement History<Badge variant="secondary" className="text-[10px] font-mono">{total}</Badge></CardTitle>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-500 border-rose-500/30">{writeOffStats.entries} damaged/write-off entries</Badge>
+                      <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-600 border-amber-500/30">{writeOffStats.units} units lost to damage/spoilage</Badge>
+                    </div>
                   </div>
+                  <CardDescription className="text-xs">Defective, leakage and spoilt items with the reason for each movement</CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">
                   {loading ? (
@@ -300,7 +339,14 @@ export default function StockMovementsPage() {
                             <TableCell><Badge variant="outline" className={`text-[10px] ${TYPE_BADGES[m.type] || ""}`}>{(m.type || "").toUpperCase()}</Badge></TableCell>
                             <TableCell className={`text-right text-sm font-medium ${m.type === 'out' ? 'text-rose-500' : 'text-emerald-500'}`}>{m.type === 'out' ? `-${m.quantity}` : `+${m.quantity}`}</TableCell>
                             <TableCell className="text-right text-sm font-mono">{m.balanceAfter}</TableCell>
-                            <TableCell className="text-sm">{m.reason}</TableCell>
+                            <TableCell className="text-sm">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {m.category && (
+                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 shrink-0 ${CATEGORY_BADGES[m.category] || CATEGORY_BADGES.OTHER}`}>{m.category}</Badge>
+                                )}
+                                <span>{m.reason || "—"}</span>
+                              </div>
+                            </TableCell>
                             <TableCell className="hidden md:table-cell text-xs font-mono text-muted-foreground">{m.reference || "—"}</TableCell>
                             <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{m.recordedBy}</TableCell>
                           </TableRow>

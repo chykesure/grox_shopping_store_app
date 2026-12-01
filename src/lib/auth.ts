@@ -138,11 +138,10 @@ export async function requireUser(): Promise<SafeUser> {
   return user
 }
 
-export async function requirePermission(permission: string): Promise<SafeUser> {
-  const user = await requireUser()
+export async function userHasPermission(user: SafeUser, permission: string): Promise<boolean> {
   // SUPER_ADMIN always has full access — a stale/legacy DB Role row must never
   // be able to lock the super admin out of the system.
-  if (user.role === 'SUPER_ADMIN') return user
+  if (user.role === 'SUPER_ADMIN') return true
   // Check DB-stored role permissions first (RBAC override)
   let effectivePermissions: string[] | null = null
   try {
@@ -152,9 +151,13 @@ export async function requirePermission(permission: string): Promise<SafeUser> {
     }
   } catch {}
   if (effectivePermissions !== null) {
-    if (!effectivePermissions.includes(permission)) throw new Error('FORBIDDEN')
-  } else {
-    if (!hasPermission(user.role, permission)) throw new Error('FORBIDDEN')
+    return effectivePermissions.includes(permission)
   }
+  return hasPermission(user.role, permission)
+}
+
+export async function requirePermission(permission: string): Promise<SafeUser> {
+  const user = await requireUser()
+  if (!(await userHasPermission(user, permission))) throw new Error('FORBIDDEN')
   return user
 }

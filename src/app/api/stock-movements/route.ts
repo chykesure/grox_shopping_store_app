@@ -4,6 +4,34 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { ok, mapErr, toDate, dateRange } from "@/lib/api";
 
+// ============================================================
+// Write-off (damaged goods) classification — derived from the
+// movement reason text so NO schema change is needed and existing
+// records are classified too.
+// ============================================================
+type DamageCategory =
+  | 'DAMAGED' | 'SPOILT' | 'EXPIRED' | 'LEAKAGE' | 'DEFECTIVE'
+  | 'LOST' | 'ISSUED' | 'SUPPLIER' | 'OTHER';
+
+// Categories the Stock Movements page counts as "damaged / write-offs"
+const WRITE_OFF_CATEGORIES: DamageCategory[] = ['DAMAGED', 'SPOILT', 'EXPIRED', 'LEAKAGE', 'DEFECTIVE', 'LOST'];
+
+function classifyReason(rawReason: string | null | undefined, type: string): DamageCategory {
+  const r = (rawReason || '').toLowerCase();
+  if (type === 'RETURN') return 'SUPPLIER';
+  if (/supplier|returned to supplier/.test(r)) return 'SUPPLIER';
+  if (/mopping|cleaning|officially used|staff use|office use/.test(r)) return 'ISSUED';
+  if (/leak|burst|expande|explod/.test(r)) return 'LEAKAGE';
+  if (/spoilt|spoiled|rot|decay|mould|mold|perish/.test(r)) return 'SPOILT';
+  if (/expire/.test(r)) return 'EXPIRED';
+  if (/defect|factory fault|faulty|malfunc/.test(r)) return 'DEFECTIVE';
+  if (/damag|broken|crush|dent|torn/.test(r)) return 'DAMAGED';
+  if (/rat|pest|insect|mouse|tamper/.test(r)) return 'DAMAGED';
+  if (/lost|missing|theft|steal|stolen|shortage/.test(r)) return 'LOST';
+  if (/burnt|fire|flood|water damage/.test(r)) return 'DAMAGED';
+  return 'OTHER';
+}
+
 export async function GET(req: NextRequest) {
   try {
     const user = await getCurrentUser();
@@ -12,6 +40,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const productId = searchParams.get("productId");
     const type = searchParams.get("type");
+    // category=damage -> only damaged/spoilt/leaked/defective/expired/lost items
+    const categoryFilter = (searchParams.get("category") || "").toLowerCase();
+    const damageOnly = categoryFilter === "damage";
     const search = searchParams.get("search");
     const start = toDate(searchParams.get("startDate") || searchParams.get("dateFrom"));
     const end = toDate(searchParams.get("endDate") || searchParams.get("dateTo"));
@@ -19,6 +50,12 @@ export async function GET(req: NextRequest) {
     const where: Record<string, unknown> = {};
     // Exclude SALE entries — those belong in Sales History
     where.NOT = { type: "SALE" };
+
+    // Write-offs can only be STOCK_OUT or ADJUSTMENT rows — filter those in
+    // SQL (cheap), then classify by reason text in JS (cross-DB safe).
+    if (damageOnly) {
+      where.type = { in: ["STOCK_OUT", "ADJUSTMENT"] };
+    }
 
     if (productId) {
       const product = await db.product.findUnique({
@@ -81,33 +118,44 @@ export async function GET(req: NextRequest) {
     });
 
     // MAP fields to what the page expects
-    return ok(
-      entries.map((e) => {
-        const isOut = ["SALE", "STOCK_OUT"].includes(e.type);
-        const quantity = isOut ? e.quantityOut : e.quantityIn;
+    const mapped = entries.map((e) => {
+      const isOut = ["SALE", "STOCK_OUT"].includes(e.type);
+      const quantity = isOut ? e.quantityOut : e.quantityIn;
 
-        let mappedType = "adjustment";
-        if (["STOCK_IN", "RETURN"].includes(e.type)) mappedType = "in";
-        else if (["SALE", "STOCK_OUT"].includes(e.type)) mappedType = "out";
+      let mappedType = "adjustment";
+      if (["STOCK_IN", "RETURN"].includes(e.type)) mappedType = "in";
+      else if (["SALE", "STOCK_OUT"].includes(e.type)) mappedType = "out";
 
-        return {
-          id: e.id,
-          productId: e.productId,
-          type: mappedType,
-          quantity,
-          reason: e.note || "",
-          balanceAfter: e.balanceAfter,
-          recordedBy: e.recordedByName || e.recordedBy || "System",
-          reference: e.referenceNumber,
-          createdAt: e.createdAt.toISOString(),
-          product: {
-            id: e.productId,
-            name: e.productName,
-            sku: e.sku,
-          },
-        };
-      })
-    );
+      const category = classifyReason(e.note, e.type);
+
+      return {
+        id: e.id,
+        productId: e.productId,
+        type: mappedType,
+        quantity,
+        reason: e.note || "",
+        category,
+        isWriteOff: WRITE_OFF_CATEGORIES.includes(category),
+        balanceAfter: e.balanceAfter,
+        recordedBy: e.recordedByName || e.recordedBy || "System",
+        reference: e.referenceNumber,
+        createdAt: e.createdAt.toISOString(),
+        product: {
+          id: e.productId,
+          name: e.productName,
+          sku: e.sku,
+        },
+      };
+    });
+
+    // Reason-text filter applied in JS so matching is identical on SQLite and
+    // PostgreSQL (Prisma contains is case-sensitive on Postgres).
+    const damageSet = new Set<string>(WRITE_OFF_CATEGORIES);
+    const filtered = damageOnly
+      ? mapped.filter((m) => damageSet.has(m.category))
+      : mapped;
+
+    return ok(filtered);
   } catch (e) {
     return mapErr(e);
   }
@@ -194,7 +242,7 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      return { movement, newBalance };
+      return { movement, newBalance, category: classifyReason(reason, type === "out" ? "STOCK_OUT" : type === "in" ? "STOCK_IN" : "ADJUSTMENT") };
     });
 
     return NextResponse.json({ data: result.movement, currentStock: result.newBalance }, { status: 201 });
