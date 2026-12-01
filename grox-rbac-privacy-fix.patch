@@ -1,0 +1,729 @@
+--- a/src/lib/constants.ts
++++ b/src/lib/constants.ts
+@@ -116,6 +116,15 @@
+   REPORTS_REVENUE: 'reports:revenue',
+   REPORTS_INVENTORY: 'reports:inventory',
+   REPORTS_TOP_PRODUCTS: 'reports:top_products',
++  // ↓↓↓ NEW: sensitive-figures permissions ↓↓↓
++  // SALES_TOTALS_VIEW — the money summary strip in Sales History
++  // (Total Sales / Total Cost / Total Profit / Avg Order). Only roles that
++  // are explicitly granted this key may see those figures.
++  SALES_TOTALS_VIEW: 'reports:sales_totals',
++
++  // Dashboard — the KPI dashboard shows stock value, outstanding credit,
++  // revenue trend etc. Grant per role in Roles & Permissions.
++  DASHBOARD_VIEW: 'dashboard:view',
+ 
+   // ERP
+   ERP_ACCOUNTS: 'erp:accounts',
+@@ -171,7 +180,10 @@
+   PERMISSIONS.INVENTORY_STOCK_MOVEMENTS,
+   PERMISSIONS.INVENTORY_TRANSACTIONS,
+   PERMISSIONS.REPORTS_SALES,
+-  PERMISSIONS.REPORTS_REVENUE,
++  // NOTE: REPORTS_REVENUE (Revenue module) is intentionally NOT granted to
++  // MANAGER by default — the owner does not want managers seeing revenue
++  // amounts. Grant it to a role from Roles & Permissions when needed.
++  // NOTE: DASHBOARD_VIEW is also not granted to MANAGER by default.
+   PERMISSIONS.REPORTS_TOP_PRODUCTS,
+   PERMISSIONS.REPORTS_INVENTORY,
+   PERMISSIONS.ERP_HR,
+@@ -180,6 +192,9 @@
+ 
+ const ADMIN_PERMISSIONS: string[] = [
+   ...MANAGER_PERMISSIONS,
++  PERMISSIONS.DASHBOARD_VIEW,
++  // Owner-level: admins keep the Revenue module even though managers don't.
++  PERMISSIONS.REPORTS_REVENUE,
+   PERMISSIONS.SUPPLIERS_MANAGE,
+   PERMISSIONS.SUPPLIERS_LEDGER_VIEW,
+   PERMISSIONS.PURCHASES_APPROVE,
+@@ -198,10 +213,18 @@
+   SUPER_ADMIN: Object.values(PERMISSIONS),
+ }
+ 
++// Roles that see the Sales History money totals by default when NO DB role
++// row exists. SUPER_ADMIN always has every permission. To give ADMIN/MANAGER
++// access, tick "Sales History Totals" for that role in Roles & Permissions.
++const SALES_TOTALS_ROLES = ['SUPER_ADMIN']
++
+ export function hasPermission(role: string, permission: string, effectivePermissions?: string[] | null): boolean {
+   if (effectivePermissions !== undefined && effectivePermissions !== null) {
+     return effectivePermissions.includes(permission)
+   }
++  if (permission === PERMISSIONS.SALES_TOTALS_VIEW) {
++    return SALES_TOTALS_ROLES.includes(role)
++  }
+   return (ROLE_PERMISSIONS[role] || []).includes(permission)
+ }
+ 
+@@ -226,7 +249,7 @@
+     id: 'main',
+     label: 'Operations',
+     items: [
+-      { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard' },
++      { id: 'dashboard', label: 'Dashboard', icon: 'LayoutDashboard', permission: PERMISSIONS.DASHBOARD_VIEW },
+       { id: 'pos', label: 'Point of Sale', icon: 'ScanLine', permission: PERMISSIONS.POS_SCAN },
+       { id: 'sales', label: 'Sales History', icon: 'ShoppingCart', permission: PERMISSIONS.REPORTS_SALES },
+       { id: 'returns', label: 'Returns', icon: 'Undo2', permission: PERMISSIONS.POS_RETURNS },
+--- a/src/lib/auth.ts
++++ b/src/lib/auth.ts
+@@ -138,11 +138,10 @@
+   return user
+ }
+ 
+-export async function requirePermission(permission: string): Promise<SafeUser> {
+-  const user = await requireUser()
++export async function userHasPermission(user: SafeUser, permission: string): Promise<boolean> {
+   // SUPER_ADMIN always has full access — a stale/legacy DB Role row must never
+   // be able to lock the super admin out of the system.
+-  if (user.role === 'SUPER_ADMIN') return user
++  if (user.role === 'SUPER_ADMIN') return true
+   // Check DB-stored role permissions first (RBAC override)
+   let effectivePermissions: string[] | null = null
+   try {
+@@ -152,9 +151,13 @@
+     }
+   } catch {}
+   if (effectivePermissions !== null) {
+-    if (!effectivePermissions.includes(permission)) throw new Error('FORBIDDEN')
+-  } else {
+-    if (!hasPermission(user.role, permission)) throw new Error('FORBIDDEN')
++    return effectivePermissions.includes(permission)
+   }
++  return hasPermission(user.role, permission)
++}
++
++export async function requirePermission(permission: string): Promise<SafeUser> {
++  const user = await requireUser()
++  if (!(await userHasPermission(user, permission))) throw new Error('FORBIDDEN')
+   return user
+ }
+--- a/src/views/rbac/rbac-view.tsx
++++ b/src/views/rbac/rbac-view.tsx
+@@ -21,11 +21,12 @@
+ 
+ const PERMISSION_GROUPS: { label: string; perms: { key: string; label: string }[] }[] = [
+   { label: 'POS & Sales', perms: [{key:'pos:scan',label:'Scan Items'},{key:'pos:checkout',label:'Checkout'},{key:'pos:returns',label:'Process Returns'},{key:'pos:receipt_print',label:'Print Receipts'},{key:'reports:sales',label:'View Sales History'}] },
++  { label: 'Dashboard & Money Totals', perms: [{key:'dashboard:view',label:'Dashboard Access'},{key:'reports:sales_totals',label:'Sales History Totals (Total Sales/Cost/Profit)'}] },
+   { label: 'Inventory', perms: [{key:'inventory:view',label:'View Inventory'},{key:'inventory:stock_in',label:'Stock In'},{key:'inventory:stock_out',label:'Stock Out'},{key:'inventory:adjust',label:'Adjust Stock'},{key:'inventory:ledger_view',label:'View Product Ledger'},{key:'inventory:stock_movements',label:'Stock Movements'},{key:'inventory:current_stock',label:'Current Stock'},{key:'inventory:transactions',label:'Inventory Transactions'}] },
+   { label: 'Catalogue', perms: [{key:'products:view',label:'View Products'},{key:'products:manage',label:'Manage Products'},{key:'categories:manage',label:'Manage Categories'}] },
+   { label: 'Customers & Suppliers', perms: [{key:'customers:view',label:'View Customers'},{key:'customers:manage',label:'Manage Customers'},{key:'customers:payment',label:'Record Payments'},{key:'customers:ledger_view',label:'View Customer Ledger'},{key:'suppliers:view',label:'View Suppliers'},{key:'suppliers:manage',label:'Manage Suppliers'},{key:'suppliers:ledger_view',label:'View Supplier Ledger'}] },
+   { label: 'Purchases', perms: [{key:'purchases:view',label:'View Purchases'},{key:'purchases:manage',label:'Manage Purchases'},{key:'purchases:approve',label:'Approve Purchases'}] },
+-  { label: 'Reports', perms: [{key:'reports:revenue',label:'View Revenue'},{key:'reports:inventory',label:'View Inventory Reports'},{key:'reports:top_products',label:'View Top Products'}] },
++  { label: 'Reports', perms: [{key:'reports:revenue',label:'Revenue Module Access'},{key:'reports:inventory',label:'View Inventory Reports'},{key:'reports:top_products',label:'View Top Products'}] },
+   { label: 'ERP Modules', perms: [{key:'erp:accounts',label:'Accounts'},{key:'erp:hr',label:'Human Resources'},{key:'erp:assets',label:'Assets'},{key:'erp:settings',label:'ERP Settings'},{key:'erp:data',label:'Data Management'}] },
+   { label: 'Audit', perms: [{key:'audit:view',label:'View Audit Trail'},{key:'audit:signoff',label:'Sign Off Periods'}] },
+   { label: 'Administration', perms: [{key:'users:manage',label:'Manage Users'},{key:'roles:manage',label:'Manage Roles'},{key:'company:settings',label:'Company Settings'}] },
+--- a/src/views/dashboard/dashboard-view.tsx
++++ b/src/views/dashboard/dashboard-view.tsx
+@@ -31,7 +31,8 @@
+   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+ } from '@/components/ui/select'
+ import { api } from '@/lib/fetcher'
+-import { formatNGN, formatNGNCompact, formatNumber, formatDateTime } from '@/lib/constants'
++import { formatNGN, formatNGNCompact, formatNumber, formatDateTime, PERMISSIONS, hasPermission } from '@/lib/constants'
++import { useAuth } from '@/components/auth-provider'
+ import { useAppStore } from '@/lib/store'
+ 
+ type RangeKey = 'today' | '7d' | '30d' | 'month' | 'custom' | 'all'
+@@ -106,6 +107,11 @@
+ 
+ export function DashboardView() {
+   const { setActiveView } = useAppStore()
++  const { user, permissions } = useAuth()
++  // Dashboard Access is now a grantable permission (Roles & Permissions).
++  // It shows stock value, outstanding credit and revenue — figures the owner
++  // may want to keep private from managers/cashiers.
++  const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.DASHBOARD_VIEW, permissions)
+ 
+   // Default to "all" so a freshly-imported database (which may have no sales
+   // in the last 30 days) still shows meaningful data on first load.
+@@ -132,6 +138,7 @@
+   }, [range, paymentMode, startDate, endDate])
+ 
+   React.useEffect(() => {
++    if (!canView) return
+     setLoading(true)
+     api
+       .get<DashboardData>(buildUrl())
+@@ -140,7 +147,7 @@
+         setLoading(false)
+       })
+       .catch(() => setLoading(false))
+-  }, [buildUrl, refreshKey])
++  }, [buildUrl, refreshKey, canView])
+ 
+   const handleRefresh = () => setRefreshKey((k) => k + 1)
+ 
+@@ -154,6 +161,19 @@
+     }
+   }
+ 
++  if (!canView) {
++    return (
++      <div className="flex flex-col items-center justify-center py-16 text-center">
++        <AlertTriangle className="h-12 w-12 text-muted-foreground mb-3" />
++        <h3 className="text-lg font-semibold">Access restricted</h3>
++        <p className="text-sm text-muted-foreground mt-1 max-w-sm">
++          You don't have permission to view the Dashboard. It contains sensitive
++          business figures — the owner can grant access from Roles &amp; Permissions.
++        </p>
++      </div>
++    )
++  }
++
+   if (loading || !data) {
+     return (
+       <div className="space-y-6">
+--- a/src/app/api/dashboard/route.ts
++++ b/src/app/api/dashboard/route.ts
+@@ -18,7 +18,8 @@
+ // Returns the resolved range so the frontend can display "Oct 1 – Oct 31, 2026".
+ import { NextRequest } from 'next/server'
+ import { db } from '@/lib/db'
+-import { requireUser } from '@/lib/auth'
++import { requirePermission } from '@/lib/auth'
++import { PERMISSIONS } from '@/lib/constants'
+ import { ok, mapErr, toYMD, toDate } from '@/lib/api'
+ import type { SaleItem } from '@/lib/types'
+ 
+@@ -147,7 +148,10 @@
+ 
+ export async function GET(req: NextRequest) {
+   try {
+-    await requireUser()
++    // Dashboard Access is a grantable permission — the dashboard exposes stock
++    // value, outstanding credit and revenue figures, so roles without
++    // "Dashboard Access" (Roles & Permissions) are rejected here.
++    await requirePermission(PERMISSIONS.DASHBOARD_VIEW)
+ 
+     const { searchParams } = new URL(req.url)
+     const range = (searchParams.get('range') as RangeKey) || '30d'
+--- a/src/app/api/sales/route.ts
++++ b/src/app/api/sales/route.ts
+@@ -2,7 +2,7 @@
+ // POST /api/sales — create sale. The critical transactional flow.
+ import { NextRequest } from 'next/server'
+ import { db } from '@/lib/db'
+-import { requirePermission } from '@/lib/auth'
++import { requirePermission, userHasPermission } from '@/lib/auth'
+ import { PERMISSIONS } from '@/lib/constants'
+ import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
+ import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
+@@ -108,7 +108,7 @@
+ 
+ export async function GET(req: NextRequest) {
+   try {
+-    await requirePermission(PERMISSIONS.REPORTS_SALES)
++    const user = await requirePermission(PERMISSIONS.REPORTS_SALES)
+     const { searchParams } = new URL(req.url)
+     const cashierId = searchParams.get('cashierId') || undefined
+     const paymentMode = searchParams.get('paymentMode') || undefined
+@@ -246,38 +246,47 @@
+     let totalCost = 0
+     let totalItemsSold = 0
+ 
+-    // SAFEGUARD: Skip the expensive items-parsing for very large ranges.
+-    // For >5000 matching sales, parsing every items JSON takes too long.
+-    // The basic stats (totalSales, transactions, avgOrder) are already
+-    // computed from the SQL aggregate above — only cost/profit are skipped.
+-    if (total <= 5000) {
+-      const allItemsRows = await db.sale.findMany({
+-        where,
+-        select: { items: true },
+-      })
+-
+-      for (const row of allItemsRows) {
+-        try {
+-          const parsed = JSON.parse(row.items)
+-          if (Array.isArray(parsed)) {
+-            for (const item of parsed) {
+-              const it = typeof item === 'string'
+-                ? (() => { try { return JSON.parse(item) } catch { return null } })()
+-                : item
+-              if (!it) continue
+-              totalItemsSold += 1
+-              const p = productMap.get(it.productId)
+-              if (p) {
+-                totalCost += (it.quantity || 0) * ((p as any).costPrice || 0)
+-              } else if (it.price && costByPrice.has(it.price)) {
+-                totalCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
++    // FIX: Total Cost used to be 0 (and Total Profit therefore equal to Total
++    // Sales) whenever the filtered range held more than 5000 sales — the old
++    // code SKIPPED the cost scan entirely for big ranges. The scan is now
++    // chunked (batches of 1000 rows) so any range size gets real cost data.
++    // 20k sales ≈ well under a second locally.
++    const SCAN_BATCH = 1000
++    const SCAN_LIMIT = 100000 // safety valve for pathological ranges
++    if (total <= SCAN_LIMIT) {
++      for (let skip = 0; skip < total; skip += SCAN_BATCH) {
++        const batch = await db.sale.findMany({
++          where,
++          select: { items: true },
++          orderBy: { createdAt: 'desc' },
++          skip,
++          take: SCAN_BATCH,
++        })
++        for (const row of batch) {
++          try {
++            const parsed = JSON.parse(row.items)
++            if (Array.isArray(parsed)) {
++              for (const item of parsed) {
++                const it = typeof item === 'string'
++                  ? (() => { try { return JSON.parse(item) } catch { return null } })()
++                  : item
++                if (!it) continue
++                totalItemsSold += 1
++                const p = productMap.get(it.productId)
++                if (p) {
++                  totalCost += (it.quantity || 0) * ((p as any).costPrice || 0)
++                } else if (it.price && costByPrice.has(it.price)) {
++                  totalCost += (it.quantity || 0) * (costByPrice.get(it.price) || 0)
++                }
+               }
+             }
+-          }
+-        } catch { }
++          } catch { }
++        }
++        // stop early if we ran past the end while filters are changing
++        if (batch.length < SCAN_BATCH) break
+       }
+     } else {
+-      // For large ranges: approximate items sold from the current page
++      // For beyond-safety-valve ranges: approximate items sold from the current page
+       const avgItemsPerPage = serialized.length > 0
+         ? serialized.reduce((a, s) => a + (s.items?.length || 0), 0) / serialized.length
+         : 0
+@@ -287,19 +296,29 @@
+     const totalProfit = totalSalesSum - totalCost
+     const avgOrder = totalTransactions > 0 ? totalSalesSum / totalTransactions : 0
+ 
++    // ===== Sensitive money totals are permission-gated =====
++    // Sales History requests pass totals=1; callers without the
++    // "Sales History Totals" permission get stats: null (no figures at all).
++    // Other pages (e.g. Reports, which builds its own cards from rows) are
++    // unaffected because they don't send totals=1.
++    const wantsTotals = searchParams.get('totals') === '1'
++    const statsAllowed = !wantsTotals || (await userHasPermission(user, PERMISSIONS.SALES_TOTALS_VIEW))
++
+     return ok({
+       items: serialized,
+       total,
+       page,
+       limit,
+-      stats: {
+-        totalSales: totalSalesSum,
+-        totalTransactions,
+-        avgOrder,
+-        totalItemsSold,
+-        totalCost,
+-        totalProfit,
+-      },
++      stats: statsAllowed
++        ? {
++            totalSales: totalSalesSum,
++            totalTransactions,
++            avgOrder,
++            totalItemsSold,
++            totalCost,
++            totalProfit,
++          }
++        : null,
+     })
+   } catch (e) {
+     return mapErr(e)
+--- a/src/views/pos/sales-view.tsx
++++ b/src/views/pos/sales-view.tsx
+@@ -8,7 +8,7 @@
+   ShoppingCart, Search, Download, ChevronLeft, ChevronRight,
+   Calendar, AlertCircle, RefreshCw, Receipt as ReceiptIcon, Eye,
+   TrendingUp, TrendingDown, Receipt, Wallet, Package2, DollarSign, Percent,
+-  Banknote, Smartphone, Landmark, CreditCard, ArrowLeftRight,
++  Banknote, Smartphone, Landmark, CreditCard, ArrowLeftRight, Lock,
+   Wine, Coffee, Cookie, Milk, Tag,
+ } from 'lucide-react'
+ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+@@ -77,7 +77,7 @@
+     totalItemsSold: number
+     totalCost: number
+     totalProfit: number
+-  }
++  } | null
+ }
+ 
+ const STATUS_COLORS: Record<string, string> = {
+@@ -115,6 +115,10 @@
+   const {user, permissions } = useAuth()
+   const { setActiveView } = useAppStore()
+   const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
++  // Money summary (Total Sales / Cost / Profit / Avg Order) is restricted:
++  // only roles granted "Sales History Totals" may see it. Server also strips
++  // the figures (stats: null) for callers without the permission.
++  const canViewTotals = hasPermission(user?.role || 'CASHIER', PERMISSIONS.SALES_TOTALS_VIEW, permissions)
+ 
+   const [sales, setSales] = React.useState<SaleRow[]>([])
+   const [total, setTotal] = React.useState(0)
+@@ -122,6 +126,8 @@
+   const [loading, setLoading] = React.useState(true)
+   const [selectedSale, setSelectedSale] = React.useState<SaleRow | null>(null)
+   const [stats, setStats] = React.useState({ totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
++  // true when the server refused the totals (role lacks the permission)
++  const [totalsRestricted, setTotalsRestricted] = React.useState(false)
+ 
+   // Filters
+   const [startDate, setStartDate] = React.useState('2025-11-01')
+@@ -146,7 +152,7 @@
+   const fetchSales = React.useCallback(async () => {
+     setLoading(true)
+     try {
+-      const query: Record<string, string | number | undefined> = { page, limit: PAGE_SIZE }
++      const query: Record<string, string | number | undefined> = { page, limit: PAGE_SIZE, totals: 1 }
+       if (startDate) query.startDate = startDate
+       if (endDate) query.endDate = endDate + 'T23:59:59.999Z'
+       if (paymentMode !== 'ALL') query.paymentMode = paymentMode
+@@ -154,7 +160,12 @@
+       const res = await api.get<SalesResponse>('/api/sales', { query })
+       setSales(res.items || [])
+       setTotal(res.total)
+-      setStats(res.stats || { totalSales: 0, totalTransactions: 0, avgOrder: 0, totalItemsSold: 0, totalCost: 0, totalProfit: 0 })
++      if (res.stats === null || res.stats === undefined) {
++        setTotalsRestricted(true)
++      } else {
++        setTotalsRestricted(false)
++        setStats(res.stats)
++      }
+     } catch { } finally { setLoading(false) }
+   }, [page, startDate, endDate, paymentMode, search])
+ 
+@@ -192,29 +203,38 @@
+ 
+   return (
+     <div className="space-y-4">
+-      {/* Summary cards — server-side stats */}
+-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+-        {[
+-          { label: 'Total Sales', value: formatNGN(stats.totalSales), icon: TrendingUp, color: 'text-emerald-500' },
+-          { label: 'Transactions', value: formatNumber(stats.totalTransactions), icon: Receipt, color: 'text-violet-500' },
+-          { label: 'Avg. Order', value: formatNGN(stats.avgOrder), icon: Wallet, color: 'text-blue-500' },
+-          { label: 'Items Sold', value: formatNumber(stats.totalItemsSold), icon: Package2, color: 'text-amber-500' },
+-          { label: 'Total Cost', value: formatNGN(stats.totalCost || 0), icon: TrendingDown, color: 'text-rose-500' },
+-          { label: 'Total Profit', value: formatNGN(stats.totalProfit || 0), icon: DollarSign, color: 'text-emerald-500' },
+-        ].map((kpi, i) => (
+-          <motion.div key={kpi.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
+-            <Card>
+-              <CardContent className="p-5">
+-                <div className="flex items-start justify-between mb-3">
+-                  <div className={`rounded-lg bg-accent p-2 ${kpi.color}`}><kpi.icon className="h-4 w-4" /></div>
+-                </div>
+-                <div className="text-2xl font-bold tracking-tight">{kpi.value}</div>
+-                <div className="text-xs text-muted-foreground mt-1">{kpi.label}</div>
+-              </CardContent>
+-            </Card>
+-          </motion.div>
+-        ))}
+-      </div>
++      {/* Summary cards — server-side stats, permission-gated */}
++      {canViewTotals && !totalsRestricted ? (
++        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
++          {[
++            { label: 'Total Sales', value: formatNGN(stats.totalSales), icon: TrendingUp, color: 'text-emerald-500' },
++            { label: 'Transactions', value: formatNumber(stats.totalTransactions), icon: Receipt, color: 'text-violet-500' },
++            { label: 'Avg. Order', value: formatNGN(stats.avgOrder), icon: Wallet, color: 'text-blue-500' },
++            { label: 'Items Sold', value: formatNumber(stats.totalItemsSold), icon: Package2, color: 'text-amber-500' },
++            { label: 'Total Cost', value: formatNGN(stats.totalCost || 0), icon: TrendingDown, color: 'text-rose-500' },
++            { label: 'Total Profit', value: formatNGN(stats.totalProfit || 0), icon: DollarSign, color: 'text-emerald-500' },
++          ].map((kpi, i) => (
++            <motion.div key={kpi.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
++              <Card>
++                <CardContent className="p-5">
++                  <div className="flex items-start justify-between mb-3">
++                    <div className={`rounded-lg bg-accent p-2 ${kpi.color}`}><kpi.icon className="h-4 w-4" /></div>
++                  </div>
++                  <div className="text-2xl font-bold tracking-tight">{kpi.value}</div>
++                  <div className="text-xs text-muted-foreground mt-1">{kpi.label}</div>
++                </CardContent>
++              </Card>
++            </motion.div>
++          ))}
++        </div>
++      ) : (
++        <Card>
++          <CardContent className="p-3 flex items-center gap-2 text-xs text-muted-foreground">
++            <Lock className="h-3.5 w-3.5" />
++            Sales totals are hidden for your role. The owner can grant access with “Sales History Totals” in Roles &amp; Permissions.
++          </CardContent>
++        </Card>
++      )}
+ 
+       {/* Filters */}
+ 
+--- a/src/app/api/stock-movements/route.ts
++++ b/src/app/api/stock-movements/route.ts
+@@ -4,6 +4,34 @@
+ import { getCurrentUser } from "@/lib/auth";
+ import { ok, mapErr, toDate, dateRange } from "@/lib/api";
+ 
++// ============================================================
++// Write-off (damaged goods) classification — derived from the
++// movement reason text so NO schema change is needed and existing
++// records are classified too.
++// ============================================================
++type DamageCategory =
++  | 'DAMAGED' | 'SPOILT' | 'EXPIRED' | 'LEAKAGE' | 'DEFECTIVE'
++  | 'LOST' | 'ISSUED' | 'SUPPLIER' | 'OTHER';
++
++// Categories the Stock Movements page counts as "damaged / write-offs"
++const WRITE_OFF_CATEGORIES: DamageCategory[] = ['DAMAGED', 'SPOILT', 'EXPIRED', 'LEAKAGE', 'DEFECTIVE', 'LOST'];
++
++function classifyReason(rawReason: string | null | undefined, type: string): DamageCategory {
++  const r = (rawReason || '').toLowerCase();
++  if (type === 'RETURN') return 'SUPPLIER';
++  if (/supplier|returned to supplier/.test(r)) return 'SUPPLIER';
++  if (/mopping|cleaning|officially used|staff use|office use/.test(r)) return 'ISSUED';
++  if (/leak|burst|expande|explod/.test(r)) return 'LEAKAGE';
++  if (/spoilt|spoiled|rot|decay|mould|mold|perish/.test(r)) return 'SPOILT';
++  if (/expire/.test(r)) return 'EXPIRED';
++  if (/defect|factory fault|faulty|malfunc/.test(r)) return 'DEFECTIVE';
++  if (/damag|broken|crush|dent|torn/.test(r)) return 'DAMAGED';
++  if (/rat|pest|insect|mouse|tamper/.test(r)) return 'DAMAGED';
++  if (/lost|missing|theft|steal|stolen|shortage/.test(r)) return 'LOST';
++  if (/burnt|fire|flood|water damage/.test(r)) return 'DAMAGED';
++  return 'OTHER';
++}
++
+ export async function GET(req: NextRequest) {
+   try {
+     const user = await getCurrentUser();
+@@ -12,6 +40,9 @@
+     const { searchParams } = new URL(req.url);
+     const productId = searchParams.get("productId");
+     const type = searchParams.get("type");
++    // category=damage -> only damaged/spoilt/leaked/defective/expired/lost items
++    const categoryFilter = (searchParams.get("category") || "").toLowerCase();
++    const damageOnly = categoryFilter === "damage";
+     const search = searchParams.get("search");
+     const start = toDate(searchParams.get("startDate") || searchParams.get("dateFrom"));
+     const end = toDate(searchParams.get("endDate") || searchParams.get("dateTo"));
+@@ -20,6 +51,12 @@
+     // Exclude SALE entries — those belong in Sales History
+     where.NOT = { type: "SALE" };
+ 
++    // Write-offs can only be STOCK_OUT or ADJUSTMENT rows — filter those in
++    // SQL (cheap), then classify by reason text in JS (cross-DB safe).
++    if (damageOnly) {
++      where.type = { in: ["STOCK_OUT", "ADJUSTMENT"] };
++    }
++
+     if (productId) {
+       const product = await db.product.findUnique({
+         where: { id: productId },
+@@ -81,33 +118,44 @@
+     });
+ 
+     // MAP fields to what the page expects
+-    return ok(
+-      entries.map((e) => {
+-        const isOut = ["SALE", "STOCK_OUT"].includes(e.type);
+-        const quantity = isOut ? e.quantityOut : e.quantityIn;
+-
+-        let mappedType = "adjustment";
+-        if (["STOCK_IN", "RETURN"].includes(e.type)) mappedType = "in";
+-        else if (["SALE", "STOCK_OUT"].includes(e.type)) mappedType = "out";
+-
+-        return {
+-          id: e.id,
+-          productId: e.productId,
+-          type: mappedType,
+-          quantity,
+-          reason: e.note || "",
+-          balanceAfter: e.balanceAfter,
+-          recordedBy: e.recordedByName || e.recordedBy || "System",
+-          reference: e.referenceNumber,
+-          createdAt: e.createdAt.toISOString(),
+-          product: {
+-            id: e.productId,
+-            name: e.productName,
+-            sku: e.sku,
+-          },
+-        };
+-      })
+-    );
++    const mapped = entries.map((e) => {
++      const isOut = ["SALE", "STOCK_OUT"].includes(e.type);
++      const quantity = isOut ? e.quantityOut : e.quantityIn;
++
++      let mappedType = "adjustment";
++      if (["STOCK_IN", "RETURN"].includes(e.type)) mappedType = "in";
++      else if (["SALE", "STOCK_OUT"].includes(e.type)) mappedType = "out";
++
++      const category = classifyReason(e.note, e.type);
++
++      return {
++        id: e.id,
++        productId: e.productId,
++        type: mappedType,
++        quantity,
++        reason: e.note || "",
++        category,
++        isWriteOff: WRITE_OFF_CATEGORIES.includes(category),
++        balanceAfter: e.balanceAfter,
++        recordedBy: e.recordedByName || e.recordedBy || "System",
++        reference: e.referenceNumber,
++        createdAt: e.createdAt.toISOString(),
++        product: {
++          id: e.productId,
++          name: e.productName,
++          sku: e.sku,
++        },
++      };
++    });
++
++    // Reason-text filter applied in JS so matching is identical on SQLite and
++    // PostgreSQL (Prisma contains is case-sensitive on Postgres).
++    const damageSet = new Set<string>(WRITE_OFF_CATEGORIES);
++    const filtered = damageOnly
++      ? mapped.filter((m) => damageSet.has(m.category))
++      : mapped;
++
++    return ok(filtered);
+   } catch (e) {
+     return mapErr(e);
+   }
+@@ -194,7 +242,7 @@
+         },
+       });
+ 
+-      return { movement, newBalance };
++      return { movement, newBalance, category: classifyReason(reason, type === "out" ? "STOCK_OUT" : type === "in" ? "STOCK_IN" : "ADJUSTMENT") };
+     });
+ 
+     return NextResponse.json({ data: result.movement, currentStock: result.newBalance }, { status: 201 });
+--- a/src/app/(dashboard)/stock-movements/page.tsx
++++ b/src/app/(dashboard)/stock-movements/page.tsx
+@@ -39,6 +39,8 @@
+   type: string;
+   quantity: number;
+   reason: string;
++  category?: string;
++  isWriteOff?: boolean;
+   balanceAfter: number;
+   recordedBy: string;
+   reference?: string | null;
+@@ -49,21 +51,41 @@
+ const COMMON_REASONS = [
+   "Damaged Item",
+   "Damaged Items",
++  "Defective",
++  "Spoilt",
++  "Leaked and got damaged",
++  "Leakage",
+   "Expired",
+   "Tampered by Rat",
+-  "Leaked and got damaged",
++  "Lost / Missing",
+   "Issued for mopping ground",
+   "Officially used for cleaning",
+   "Returned to supplier",
+   "Other (specify in reference)",
+ ];
+ 
++// Write-off category badges — derived from the movement reason by the API
++const CATEGORY_BADGES: Record<string, string> = {
++  DAMAGED: "bg-rose-500/15 text-rose-500 border-rose-500/30",
++  SPOILT: "bg-amber-500/15 text-amber-600 border-amber-500/30",
++  EXPIRED: "bg-orange-500/15 text-orange-600 border-orange-500/30",
++  LEAKAGE: "bg-sky-500/15 text-sky-500 border-sky-500/30",
++  DEFECTIVE: "bg-violet-500/15 text-violet-500 border-violet-500/30",
++  LOST: "bg-red-600/15 text-red-600 border-red-600/30",
++  ISSUED: "bg-slate-500/15 text-slate-500 border-slate-500/30",
++  SUPPLIER: "bg-indigo-500/15 text-indigo-500 border-indigo-500/30",
++  OTHER: "bg-muted text-muted-foreground border-border",
++};
++
+ const TYPE_BADGES: Record<string, string> = {
+   out: "bg-rose-500/15 text-rose-500 border-rose-500/30",
+   in: "bg-emerald-500/15 text-emerald-500 border-emerald-500/30",
+   adjustment: "bg-amber-500/15 text-amber-500 border-amber-500/30",
+ };
+ 
++// Mirror of the API's write-off categories (for client-side classification)
++const WRITE_OFF_SET = new Set(["DAMAGED", "SPOILT", "EXPIRED", "LEAKAGE", "DEFECTIVE", "LOST"]);
++
+ 
+ export default function StockMovementsPage() {
+   const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
+@@ -91,7 +113,11 @@
+     try {
+       const query: Record<string, string> = {};
+       if (search) query.search = search;
+-      if (filterType !== "ALL") query.type = filterType;
++      if (filterType === "damage") {
++        query.category = "damage";
++      } else if (filterType !== "ALL") {
++        query.type = filterType;
++      }
+       if (dateFrom) query.dateFrom = dateFrom;
+       if (dateTo) query.dateTo = dateTo;
+       const res = await api.get<{ data: StockMovementRow[] } | StockMovementRow[]>("/api/stock-movements", { query });
+@@ -152,10 +178,18 @@
+ 
+   const filtered = React.useMemo(() => {
+     if (filterType === "ALL") return movements;
++    if (filterType === "damage") return movements.filter(m => m.isWriteOff || (m.category && WRITE_OFF_SET.has(m.category)));
+     const typeLower = filterType.toLowerCase();
+     return movements.filter(m => (m.type || "").toLowerCase() === typeLower);
+   }, [movements, filterType]);
+ 
++  // Write-off summary for the current (filtered) selection
++  const writeOffStats = React.useMemo(() => {
++    const rows = filtered.filter(m => m.isWriteOff || (m.category && WRITE_OFF_SET.has(m.category)));
++    const units = rows.reduce((a, m) => a + (m.quantity || 0), 0);
++    return { entries: rows.length, units };
++  }, [filtered]);
++
+   const total = filtered.length;
+   const totalPages = Math.max(1, Math.ceil(total / pageSize));
+   const pageData = filtered.slice((page - 1) * pageSize, page * pageSize);
+@@ -255,7 +289,7 @@
+                       </div>
+                       <div>
+                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Type</Label>
+-                        <Select value={filterType} onValueChange={(v) => { setFilterType(v); setPage(1); }}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All types</SelectItem><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent></Select>
++                        <Select value={filterType} onValueChange={(v) => { setFilterType(v); setPage(1); }}><SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">All types</SelectItem><SelectItem value="damage">Damaged / Write-offs</SelectItem><SelectItem value="in">Stock In</SelectItem><SelectItem value="out">Stock Out</SelectItem><SelectItem value="adjustment">Adjustment</SelectItem></SelectContent></Select>
+                       </div>
+                       <div>
+                         <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Date from</Label>
+@@ -277,9 +311,14 @@
+               {/* Movement history table */}
+               <Card>
+                 <CardHeader className="pb-3">
+-                  <div className="flex items-center justify-between">
++                  <div className="flex items-center justify-between flex-wrap gap-2">
+                     <CardTitle className="text-base flex items-center gap-2"><ArrowRightLeft className="h-4 w-4 text-primary" />Movement History<Badge variant="secondary" className="text-[10px] font-mono">{total}</Badge></CardTitle>
++                    <div className="flex items-center gap-2">
++                      <Badge variant="outline" className="text-[10px] bg-rose-500/10 text-rose-500 border-rose-500/30">{writeOffStats.entries} damaged/write-off entries</Badge>
++                      <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-600 border-amber-500/30">{writeOffStats.units} units lost to damage/spoilage</Badge>
++                    </div>
+                   </div>
++                  <CardDescription className="text-xs">Defective, leakage and spoilt items with the reason for each movement</CardDescription>
+                 </CardHeader>
+                 <CardContent className="p-0">
+                   {loading ? (
+@@ -300,7 +339,14 @@
+                             <TableCell><Badge variant="outline" className={`text-[10px] ${TYPE_BADGES[m.type] || ""}`}>{(m.type || "").toUpperCase()}</Badge></TableCell>
+                             <TableCell className={`text-right text-sm font-medium ${m.type === 'out' ? 'text-rose-500' : 'text-emerald-500'}`}>{m.type === 'out' ? `-${m.quantity}` : `+${m.quantity}`}</TableCell>
+                             <TableCell className="text-right text-sm font-mono">{m.balanceAfter}</TableCell>
+-                            <TableCell className="text-sm">{m.reason}</TableCell>
++                            <TableCell className="text-sm">
++                              <div className="flex items-center gap-1.5 flex-wrap">
++                                {m.category && (
++                                  <Badge variant="outline" className={`text-[9px] px-1.5 py-0 shrink-0 ${CATEGORY_BADGES[m.category] || CATEGORY_BADGES.OTHER}`}>{m.category}</Badge>
++                                )}
++                                <span>{m.reason || "—"}</span>
++                              </div>
++                            </TableCell>
+                             <TableCell className="hidden md:table-cell text-xs font-mono text-muted-foreground">{m.reference || "—"}</TableCell>
+                             <TableCell className="hidden lg:table-cell text-xs text-muted-foreground">{m.recordedBy}</TableCell>
+                           </TableRow>
