@@ -11,7 +11,7 @@ import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
 import { requirePermission, userHasPermission } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
-import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange } from '@/lib/api'
+import { ok, created, fail, mapErr, toNumber, toInt, toDate, dateRange, startOfToday, endOfToday } from '@/lib/api'
 import type { Prisma } from '@prisma/client'
 import type { SaleItem, PaymentMode, SaleStatus } from '@/lib/types'
 import * as fs from 'fs'
@@ -193,6 +193,22 @@ export async function GET(req: NextRequest) {
     const summaryOnly = searchParams.get('summaryOnly') === '1'
     const cashierBreakdown = searchParams.get('cashierBreakdown') === '1'
     const rowsOnly = searchParams.get('rowsOnly') === '1'
+
+    // ===== Reports-module + date-range privilege gates (server-side) ======
+    // The three modes above are what the Reports page calls. Opening the
+    // Reports module at all is a grantable permission ("Reports Module
+    // Access" in Roles & Permissions → Insights — Modules). Picking a custom
+    // Start/End range is Super-Admin-only by default ("Reports: Select
+    // Custom Date Range") — every other role is clamped to TODAY no matter
+    // what dates the request sends. Sales History (default path below) is
+    // NOT affected by either gate.
+    const isReportsMode = summaryOnly || cashierBreakdown || rowsOnly
+    if (isReportsMode && !(await userHasPermission(user, PERMISSIONS.REPORTS_MODULE_ACCESS))) {
+      return fail('You do not have access to the Reports module', 403)
+    }
+    if (isReportsMode && !(await userHasPermission(user, PERMISSIONS.REPORTS_DATE_RANGE))) {
+      where.createdAt = { gte: startOfToday(), lte: endOfToday() }
+    }
 
     // Card totals (Today / This Week / This Month / Custom): one fast SQL
     // aggregate, no rows, no items parsing.

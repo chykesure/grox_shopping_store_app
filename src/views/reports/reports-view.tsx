@@ -10,7 +10,7 @@ import {
   Package, DollarSign, Wallet, Percent, AlertCircle, Loader2,
   Calendar, CalendarDays, CalendarRange, CalendarClock, Sun, Users,
   Crown, Boxes, ShoppingCart, Undo2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ArrowUp, ArrowDown,
-  Eye, Receipt as ReceiptIcon, Info, Filter, Search,
+  Eye, Receipt as ReceiptIcon, Info, Filter, Search, Lock,
 } from 'lucide-react'
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid,
@@ -97,12 +97,26 @@ interface ReportsViewProps {
 
 export function ReportsView({ initialTab }: ReportsViewProps) {
   const {user, permissions } = useAuth()
+  // Opening the Reports module at all is grantable ("Reports Module Access"
+  // in Roles & Permissions → Insights — Modules). Without it the sidebar
+  // hides the entry AND direct URL access lands here.
+  const canOpenReports = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_MODULE_ACCESS, permissions)
   const canSales = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_SALES, permissions)
   const canRevenue = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_REVENUE, permissions)
   const canInventory = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_INVENTORY, permissions)
   const canTopProducts = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_TOP_PRODUCTS, permissions)
 
   const [tab, setTab] = React.useState(initialTab || 'sales')
+
+  if (!canOpenReports) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16 text-center">
+        <BarChart3 className="h-12 w-12 text-muted-foreground mb-3" />
+        <h3 className="text-lg font-semibold">Access restricted</h3>
+        <p className="text-sm text-muted-foreground mt-1">You don't have permission to open the Reports module. Ask the Super Admin to grant "Reports Module Access".</p>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4">
@@ -153,6 +167,7 @@ const PAGE_SIZE_KEY = 'grox-reports-page-size'
 // box is debounced and resolved server-side, case-insensitively on both
 // SQLite and PostgreSQL.
 function SalesReportTab() {
+  const { user, permissions } = useAuth()
   const [sales, setSales] = React.useState<SaleRow[]>([]) // current page only
   const [rowsTotal, setRowsTotal] = React.useState(0) // rows matching filters (after search)
   const [page, setPage] = React.useState(1)
@@ -200,6 +215,15 @@ function SalesReportTab() {
   const WEEK_START = localDateStr(startOfWeekMonday(now))
   const MONTH_START = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1))
 
+  // Date-range privilege: by default only the Super Admin can pick Start/End
+  // dates on the Reports page ("Reports: Select Custom Date Range" in Roles
+  // & Permissions). Everyone else is locked to TODAY — the date inputs are
+  // hidden, the This Week / This Month / Selected Range cards are hidden,
+  // and the server clamps every Reports request to today as well.
+  const canPickRange = hasPermission(user?.role || 'CASHIER', PERMISSIONS.REPORTS_DATE_RANGE, permissions)
+  const effectiveStart = canPickRange ? startDate : TODAY
+  const effectiveEnd = canPickRange ? endDate : TODAY
+
   // Debounce the search box: 350ms after typing stops, apply it to the query
   // (typing must not fire a request per keystroke).
   React.useEffect(() => {
@@ -226,19 +250,28 @@ function SalesReportTab() {
     async function load() {
       setCardsLoading(true)
       const base: Record<string, string> = {}
-      if (startDate) base.startDate = startDate
-      if (endDate) base.endDate = endDate
+      if (effectiveStart) base.startDate = effectiveStart
+      if (effectiveEnd) base.endDate = effectiveEnd
       if (paymentMode && paymentMode !== 'ALL') base.paymentMode = paymentMode
       const cashierFilter = cashierName && cashierName !== 'ALL' ? { cashierName } : {}
       // Breakdown always lists every cashier, so the dropdown stays complete
       const breakdownQ: Record<string, string> = { ...base }
       delete breakdownQ.cashierName
       try {
+        // Week / Month / Range aggregates are only fetched when the user may
+        // pick ranges; locked users get the Today card only (the server would
+        // clamp those queries to today anyway).
         const [todayRes, weekRes, monthRes, rangeRes, cashierRes] = await Promise.all([
           api.get<Summary>('/api/sales', { query: { startDate: TODAY, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-          api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-          api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } }),
-          api.get<Summary>('/api/sales', { query: { ...base, summaryOnly: '1', ...cashierFilter } }),
+          canPickRange
+            ? api.get<Summary>('/api/sales', { query: { startDate: WEEK_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } })
+            : Promise.resolve(null),
+          canPickRange
+            ? api.get<Summary>('/api/sales', { query: { startDate: MONTH_START, endDate: TODAY, summaryOnly: '1', ...cashierFilter } })
+            : Promise.resolve(null),
+          canPickRange
+            ? api.get<Summary>('/api/sales', { query: { ...base, summaryOnly: '1', ...cashierFilter } })
+            : Promise.resolve(null),
           api.get<{ cashiers: CashierBreakdownRow[] }>('/api/sales', { query: { ...breakdownQ, cashierBreakdown: '1' } }),
         ])
         if (cancelled) return
@@ -253,7 +286,7 @@ function SalesReportTab() {
     }
     load()
     return () => { cancelled = true }
-  }, [startDate, endDate, paymentMode, cashierName, reloadTick, TODAY, WEEK_START, MONTH_START])
+  }, [effectiveStart, effectiveEnd, paymentMode, cashierName, reloadTick, TODAY, WEEK_START, MONTH_START])
 
   // Effect B — the visible page of rows only. Filters (dates / payment /
   // cashier / search) and page size always reset the page to 1, so a change
@@ -264,8 +297,8 @@ function SalesReportTab() {
     async function load() {
       setLoading(true)
       const q: Record<string, string> = { rowsOnly: '1', page: String(page), pageSize: String(pageSize) }
-      if (startDate) q.startDate = startDate
-      if (endDate) q.endDate = endDate
+      if (effectiveStart) q.startDate = effectiveStart
+      if (effectiveEnd) q.endDate = effectiveEnd
       if (paymentMode && paymentMode !== 'ALL') q.paymentMode = paymentMode
       if (cashierName && cashierName !== 'ALL') q.cashierName = cashierName
       if (appliedSearch) q.search = appliedSearch
@@ -288,7 +321,7 @@ function SalesReportTab() {
     }
     load()
     return () => { cancelled = true }
-  }, [startDate, endDate, paymentMode, cashierName, appliedSearch, page, pageSize, reloadTick])
+  }, [effectiveStart, effectiveEnd, paymentMode, cashierName, appliedSearch, page, pageSize, reloadTick])
 
   // Card labels show which cashier the numbers belong to
   const cashierSuffix = cashierName && cashierName !== 'ALL' ? ` · ${cashierName}` : ''
@@ -314,8 +347,8 @@ function SalesReportTab() {
     setExporting(true)
     try {
       const q: Record<string, string> = { rowsOnly: '1', page: '1', pageSize: '50000' }
-      if (startDate) q.startDate = startDate
-      if (endDate) q.endDate = endDate
+      if (effectiveStart) q.startDate = effectiveStart
+      if (effectiveEnd) q.endDate = effectiveEnd
       if (paymentMode && paymentMode !== 'ALL') q.paymentMode = paymentMode
       if (cashierName && cashierName !== 'ALL') q.cashierName = cashierName
       if (appliedSearch) q.search = appliedSearch
@@ -366,14 +399,26 @@ function SalesReportTab() {
         <CardContent className="p-4">
           <div className="flex flex-col lg:flex-row gap-3 lg:items-end">
             <div className="flex-1 grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-              <div>
-                <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Start date</Label>
-                <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
-              </div>
-              <div>
-                <Label className="text-[10px] uppercase text-muted-foreground block mb-1">End date</Label>
-                <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
-              </div>
+              {canPickRange ? (
+                <>
+                  <div>
+                    <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Start date</Label>
+                    <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
+                  </div>
+                  <div>
+                    <Label className="text-[10px] uppercase text-muted-foreground block mb-1">End date</Label>
+                    <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setPage(1) }} className="h-9 text-sm" />
+                  </div>
+                </>
+              ) : (
+                <div className="sm:col-span-2">
+                  <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Date range</Label>
+                  <div className="flex items-center gap-2 h-9 rounded-md border border-dashed border-border/60 px-3 text-sm text-muted-foreground">
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
+                    <span>Today only — custom date ranges are limited to the Super Admin</span>
+                  </div>
+                </div>
+              )}
               <div>
                 <Label className="text-[10px] uppercase text-muted-foreground block mb-1">Payment mode</Label>
                 <Select value={paymentMode} onValueChange={(v) => { setPaymentMode(v); setPage(1) }}>
@@ -427,15 +472,18 @@ function SalesReportTab() {
         </CardContent>
       </Card>
 
-      {/* Summary cards — same style as the dashboard KPI cards */}
+      {/* Summary cards — same style as the dashboard KPI cards. Users
+          without the date-range privilege see the Today card only. */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {cardsLoading && [...Array(4)].map((_, i) => <Skeleton key={`card-sk-${i}`} className="h-[118px] rounded-xl" />)}
-        {!cardsLoading && [
+        {cardsLoading && [...Array(canPickRange ? 4 : 1)].map((_, i) => <Skeleton key={`card-sk-${i}`} className="h-[118px] rounded-xl" />)}
+        {!cardsLoading && (canPickRange ? [
           { label: `Today${cashierSuffix}`, value: cardStats.today?.totalSales ?? 0, sub: `${cardStats.today?.totalTransactions ?? 0} transactions`, icon: Sun, color: 'text-amber-500' },
           { label: `This Week${cashierSuffix}`, value: cardStats.week?.totalSales ?? 0, sub: `from ${WEEK_START} · ${cardStats.week?.totalTransactions ?? 0} transactions`, icon: CalendarDays, color: 'text-blue-500' },
           { label: `This Month${cashierSuffix}`, value: cardStats.month?.totalSales ?? 0, sub: `from ${MONTH_START} · ${cardStats.month?.totalTransactions ?? 0} transactions`, icon: CalendarRange, color: 'text-violet-500' },
           { label: `Selected Range${cashierSuffix}`, value: rangeStats?.totalSales ?? 0, sub: `${rangeStats?.totalTransactions ?? 0} transactions · ${startDate || 'start'} → ${endDate || 'today'}`, icon: CalendarClock, color: 'text-emerald-500' },
-        ].map((c, i) => (
+        ] : [
+          { label: `Today${cashierSuffix}`, value: cardStats.today?.totalSales ?? 0, sub: `${cardStats.today?.totalTransactions ?? 0} transactions`, icon: Sun, color: 'text-amber-500' },
+        ]).map((c, i) => (
           <motion.div key={c.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}>
             <Card>
               <CardContent className="p-5">
@@ -456,7 +504,7 @@ function SalesReportTab() {
             <CardTitle className="text-base flex items-center gap-2">
               <Users className="h-4 w-4" /> Sales by cashier
               <span className="text-xs font-normal text-muted-foreground">
-                ({startDate || 'start'} → {endDate || 'today'}) — click a name to filter
+                ({effectiveStart || 'start'} → {effectiveEnd || 'today'}) — click a name to filter
               </span>
             </CardTitle>
           </CardHeader>
@@ -500,7 +548,7 @@ function SalesReportTab() {
                 className="text-[10px] font-mono text-primary"
                 title="Total for the selected range and filters (before text search)"
               >
-                {formatNGN(rangeStats?.totalSales ?? 0)}
+                {formatNGN((canPickRange ? rangeStats?.totalSales : cardStats.today?.totalSales) ?? 0)}
               </Badge>
             </CardTitle>
           </div>

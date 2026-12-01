@@ -307,7 +307,7 @@ function RolesTab() {
     { id: 'catalog', label: 'Catalogue', keys: ['PRODUCTS_VIEW', 'PRODUCTS_MANAGE', 'CATEGORIES_MANAGE'] },
     { id: 'customers', label: 'Customers', keys: ['CUSTOMERS_VIEW', 'CUSTOMERS_MANAGE', 'CUSTOMERS_LEDGER_VIEW', 'CUSTOMERS_PAYMENT'] },
     { id: 'suppliers', label: 'Suppliers & Purchases', keys: ['SUPPLIERS_VIEW', 'SUPPLIERS_MANAGE', 'SUPPLIERS_LEDGER_VIEW', 'PURCHASES_VIEW', 'PURCHASES_MANAGE', 'PURCHASES_APPROVE'] },
-    { id: 'reports', label: 'Insights', keys: ['REPORTS_SALES', 'REPORTS_REVENUE', 'REPORTS_INVENTORY', 'REPORTS_TOP_PRODUCTS'] },
+    { id: 'reports', label: 'Insights', keys: ['REPORTS_MODULE_ACCESS', 'REPORTS_REVENUE', 'REPORTS_DATE_RANGE', 'REPORTS_SALES', 'REPORTS_INVENTORY', 'REPORTS_TOP_PRODUCTS'] },
     { id: 'admin', label: 'Administration', keys: ['USERS_MANAGE', 'ROLES_MANAGE', 'COMPANY_SETTINGS'] },
   ] as const
 

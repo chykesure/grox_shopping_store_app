@@ -116,6 +116,17 @@ export const PERMISSIONS = {
   REPORTS_REVENUE: 'reports:revenue',
   REPORTS_INVENTORY: 'reports:inventory',
   REPORTS_TOP_PRODUCTS: 'reports:top_products',
+  // ↓↓↓ NEW: Insights MODULE ACCESS — the two sidebar entries under Insights ↓↓↓
+  // REPORTS_MODULE_ACCESS — can open the Reports page at all (sidebar entry
+  // "Reports" + the page shell; the tabs inside keep their own keys below).
+  // REPORTS_REVENUE — can open the Revenue page (sidebar entry "Revenue").
+  // Grant per role in Roles & Permissions → "Insights — Modules".
+  REPORTS_MODULE_ACCESS: 'reports:module',
+  // REPORTS_DATE_RANGE — pick a custom Start/End date range on the Reports
+  // page (This Week / This Month / Selected Range cards). Default: Super
+  // Admin only — every other role is locked to Today's transactions unless
+  // explicitly granted this key in Roles & Permissions.
+  REPORTS_DATE_RANGE: 'reports:date_range',
   // ↓↓↓ NEW: sensitive-figures permissions ↓↓↓
   // SALES_TOTALS_VIEW — the money summary strip in Sales History
   // (Total Sales / Total Cost / Total Profit / Avg Order). Only roles that
@@ -158,6 +169,8 @@ const CASHIER_PERMISSIONS: string[] = [
   PERMISSIONS.CUSTOMERS_VIEW,
   PERMISSIONS.CUSTOMERS_LEDGER_VIEW,
   PERMISSIONS.REPORTS_SALES,
+  // Cashiers can open the Reports module (they have the Sales Report tab)
+  PERMISSIONS.REPORTS_MODULE_ACCESS,
 ]
 
 const MANAGER_PERMISSIONS: string[] = [
@@ -180,10 +193,15 @@ const MANAGER_PERMISSIONS: string[] = [
   PERMISSIONS.INVENTORY_STOCK_MOVEMENTS,
   PERMISSIONS.INVENTORY_TRANSACTIONS,
   PERMISSIONS.REPORTS_SALES,
+  // Managers can open the Reports module (Sales Report / Top Products /
+  // Inventory Valuation tabs)
+  PERMISSIONS.REPORTS_MODULE_ACCESS,
   // NOTE: REPORTS_REVENUE (Revenue module) is intentionally NOT granted to
   // MANAGER by default — the owner does not want managers seeing revenue
   // amounts. Grant it to a role from Roles & Permissions when needed.
   // NOTE: DASHBOARD_VIEW is also not granted to MANAGER by default.
+  // NOTE: REPORTS_DATE_RANGE is NOT granted to MANAGER either — Reports is
+  // locked to Today for managers; the Super Admin can pick custom ranges.
   PERMISSIONS.REPORTS_TOP_PRODUCTS,
   PERMISSIONS.REPORTS_INVENTORY,
   PERMISSIONS.ERP_HR,
@@ -218,12 +236,21 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
 // access, tick "Sales History Totals" for that role in Roles & Permissions.
 const SALES_TOTALS_ROLES = ['SUPER_ADMIN']
 
+// Roles that may pick a custom date range on the Reports page when NO DB
+// role row exists. Default: Super Admin only — everyone else is locked to
+// Today's transactions. Grant per role via "Reports: Select Custom Date
+// Range" in Roles & Permissions.
+const REPORTS_DATE_RANGE_ROLES = ['SUPER_ADMIN']
+
 export function hasPermission(role: string, permission: string, effectivePermissions?: string[] | null): boolean {
   if (effectivePermissions !== undefined && effectivePermissions !== null) {
     return effectivePermissions.includes(permission)
   }
   if (permission === PERMISSIONS.SALES_TOTALS_VIEW) {
     return SALES_TOTALS_ROLES.includes(role)
+  }
+  if (permission === PERMISSIONS.REPORTS_DATE_RANGE) {
+    return REPORTS_DATE_RANGE_ROLES.includes(role)
   }
   return (ROLE_PERMISSIONS[role] || []).includes(permission)
 }
@@ -278,7 +305,10 @@ export const POS_NAV: NavGroup[] = [
     id: 'insights',
     label: 'Insights',
     items: [
-      { id: 'reports', label: 'Reports', icon: 'BarChart3', permission: PERMISSIONS.REPORTS_REVENUE },
+      // Each Insights module has its OWN access key now (Reports used to be
+      // wrongly gated by the Revenue permission): "Reports Module Access"
+      // gates this entry, "Revenue Module Access" gates Revenue.
+      { id: 'reports', label: 'Reports', icon: 'BarChart3', permission: PERMISSIONS.REPORTS_MODULE_ACCESS },
       { id: 'revenue', label: 'Revenue', icon: 'TrendingUp', permission: PERMISSIONS.REPORTS_REVENUE },
     ],
   },
