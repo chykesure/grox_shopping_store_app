@@ -96,7 +96,7 @@ interface ReportsViewProps {
 }
 
 export function ReportsView({ initialTab }: ReportsViewProps) {
-  const {user, permissions } = useAuth()
+  const { user, permissions } = useAuth()
   // Opening the Reports module at all is grantable ("Reports Module Access"
   // in Roles & Permissions → Insights — Modules). Without it the sidebar
   // hides the entry AND direct URL access lands here.
@@ -691,35 +691,35 @@ function SalesReportTab() {
                   ) : !selectedSale.items || selectedSale.items.length === 0 ? (
                     <div className="text-xs text-muted-foreground py-3">No item details recorded for this sale.</div>
                   ) : (
-                  <div className="rounded-md border border-border/40 overflow-hidden">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Product</TableHead>
-                          <TableHead className="text-right">Qty</TableHead>
-                          <TableHead className="text-right">Price</TableHead>
-                          <TableHead className="text-right">Subtotal</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {selectedSale.items.map((it, idx) => (
-                          <TableRow key={idx}>
-                            <TableCell>
-                              <div className="text-sm">{it.productName}</div>
-                              <div className="text-[10px] text-muted-foreground font-mono">{it.sku}</div>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              {it.type === 'WHOLESALE' && it.packCount
-                                ? `${it.packCount}×${(it.quantity / it.packCount).toFixed(0)}`
-                                : it.quantity}
-                            </TableCell>
-                            <TableCell className="text-right">{formatNGN(it.price)}</TableCell>
-                            <TableCell className="text-right font-medium">{formatNGN(it.subtotal)}</TableCell>
+                    <div className="rounded-md border border-border/40 overflow-hidden">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Product</TableHead>
+                            <TableHead className="text-right">Qty</TableHead>
+                            <TableHead className="text-right">Price</TableHead>
+                            <TableHead className="text-right">Subtotal</TableHead>
                           </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                        </TableHeader>
+                        <TableBody>
+                          {selectedSale.items.map((it, idx) => (
+                            <TableRow key={idx}>
+                              <TableCell>
+                                <div className="text-sm">{it.productName}</div>
+                                <div className="text-[10px] text-muted-foreground font-mono">{it.sku}</div>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                {it.type === 'WHOLESALE' && it.packCount
+                                  ? `${it.packCount}×${(it.quantity / it.packCount).toFixed(0)}`
+                                  : it.quantity}
+                              </TableCell>
+                              <TableCell className="text-right">{formatNGN(it.price)}</TableCell>
+                              <TableCell className="text-right font-medium">{formatNGN(it.subtotal)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
                   )}
                 </div>
 
@@ -1162,37 +1162,65 @@ function RevenueTab() {
   // Quick filter buttons
   function setQuickFilter(period: string) {
     const now = new Date()
+
+    // Helper: local date as YYYY-MM-DD
+    const localStr = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
     let start = ''
     let end = ''
+
     switch (period) {
       case 'today':
-        start = now.toISOString().slice(0, 10)
+        // Today only
+        start = localStr(now)
         break
+
       case 'week':
-        start = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10)
+        // This week — Monday to now
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        const dayOfWeek = (monday.getDay() + 6) % 7  // Monday = 0, Sunday = 6
+        monday.setDate(monday.getDate() - dayOfWeek)
+        start = localStr(monday)
         break
+
       case 'month':
-        start = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
+        // This month — 1st to now
+        const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+        start = localStr(firstOfMonth)
         break
+
       case '2months':
-        start = new Date(now.getTime() - 60 * 86400000).toISOString().slice(0, 10)
+        // Last 2 months — 1st of previous month to now
+        const twoMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+        start = localStr(twoMonthsAgo)
         break
     }
+
     setStartDate(start)
     setEndDate(end)
+    setPage(1)
   }
 
   // Check which quick filter is active
   const activeFilter = React.useMemo(() => {
     const now = new Date()
-    const today = now.toISOString().slice(0, 10)
-    const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10)
-    const monthAgo = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10)
-    const twoMonthsAgo = new Date(now.getTime() - 60 * 86400000).toISOString().slice(0, 10)
+    const localStr = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+    const today = localStr(now)
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const dayOfWeek = (monday.getDay() + 6) % 7
+    monday.setDate(monday.getDate() - dayOfWeek)
+    const weekStart = localStr(monday)
+
+    const monthStart = localStr(new Date(now.getFullYear(), now.getMonth(), 1))
+    const twoMonthsStart = localStr(new Date(now.getFullYear(), now.getMonth() - 1, 1))
+
     if (startDate === today && endDate === '') return 'today'
-    if (startDate === weekAgo && endDate === '') return 'week'
-    if (startDate === monthAgo && endDate === '') return 'month'
-    if (startDate === twoMonthsAgo && endDate === '') return '2months'
+    if (startDate === weekStart && endDate === '') return 'week'
+    if (startDate === monthStart && endDate === '') return 'month'
+    if (startDate === twoMonthsStart && endDate === '') return '2months'
     return ''
   }, [startDate, endDate])
 

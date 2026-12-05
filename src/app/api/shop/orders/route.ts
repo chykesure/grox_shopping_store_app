@@ -1,7 +1,7 @@
 // POST /api/shop/orders — create order (requires customer login)
-// GET  /api/shop/orders?orderNumber=XXX — track order by number (PUBLIC)
-// GET  /api/shop/orders — get logged-in customer's orders (requires login)
-// PATCH /api/shop/orders — update delivery fee (cashier/admin only)
+// GET  /api/shop/orders?orderNumber=XXX — track order (PUBLIC)
+// GET  /api/shop/orders — get customer's own orders (requires login)
+// PATCH /api/shop/orders — update delivery fee or status (cashier/admin)
 import { NextResponse, type NextRequest } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { db } from '@/lib/db'
@@ -11,12 +11,9 @@ import { requireUser } from '@/lib/auth'
 export async function POST(req: NextRequest) {
   try {
     const customer = await getCurrentCustomer()
-    // FIX 1a: also guard !customer.id — getCurrentCustomer() types id as string | null,
-    // and Prisma where-inputs / CustomerLedgerEntry.customerId need a definite string
     if (!customer || !customer.id) {
       return NextResponse.json({ error: 'Please login to place an order' }, { status: 401 })
     }
-    // FIX 1b: capture the narrowed id ONCE and use it everywhere below
     const customerId: string = customer.id
 
     const body = await req.json()
@@ -32,7 +29,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Delivery address is required' }, { status: 400 })
     }
 
-    // Verify products and calculate totals
+    // Verify products
     const productIds = items.map((i: any) => i.productId).filter(Boolean)
     const products = await db.product.findMany({
       where: { id: { in: productIds }, isActive: true },
@@ -60,13 +57,10 @@ export async function POST(req: NextRequest) {
     }
 
     const subtotal = orderItems.reduce((sum: number, i: any) => sum + i.subtotal, 0)
-
-    // Delivery fee — defaults to 0, cashier sets it when processing
     const deliveryFee = body.deliveryFee ? Math.max(0, Number(body.deliveryFee)) : 0
     const total = subtotal + deliveryFee
 
-    // FIX 2: gap-safe order number — find today's LAST order and increment it.
-    // The old count() + 1 collides after any order is deleted (same bug as the invoices).
+    // Gap-safe order number
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const lastOrder = await db.onlineOrder.findFirst({
       where: { orderNumber: { startsWith: `ORD-${dateStr}-` } },
@@ -80,16 +74,15 @@ export async function POST(req: NextRequest) {
     }
     const orderNumber = `ORD-${dateStr}-${String(nextSeq).padStart(3, '0')}`
 
-    // Get current customer balance for ledger entry
+    // Get current customer balance
     const customerRecord = await db.customer.findUnique({
       where: { id: customerId },
       select: { currentBalance: true }
     })
     const newBalance = (customerRecord?.currentBalance || 0) + total
 
-    // Create order + tracking entry + ledger entry in a transaction
+    // Create order + tracking + ledger (NO stock deduction here — only on payment confirm)
     const order = await db.$transaction(async (tx) => {
-      // 1. Create the order
       const newOrder = await tx.onlineOrder.create({
         data: {
           orderNumber,
@@ -108,7 +101,6 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      // 2. Create tracking entry
       await tx.orderTracking.create({
         data: {
           orderId: newOrder.id,
@@ -118,7 +110,6 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      // 3. Create customer ledger entry (SALE — customer owes this amount)
       await tx.customerLedgerEntry.create({
         data: {
           customerId,
@@ -134,12 +125,9 @@ export async function POST(req: NextRequest) {
         },
       })
 
-      // 4. Update customer's outstanding balance
       await tx.customer.update({
         where: { id: customerId },
-        data: {
-          currentBalance: { increment: total },
-        },
+        data: { currentBalance: { increment: total } },
       })
 
       return newOrder
@@ -164,29 +152,21 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// GET handler — does TWO things:
-//   1. /api/shop/orders?orderNumber=ORD-XXX → PUBLIC order tracking (no login)
-//   2. /api/shop/orders → logged-in customer's orders (login required)
+// GET — track order (public) OR get customer's orders (login required)
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url)
     const orderNumber = searchParams.get('orderNumber')
 
-    // --- PUBLIC: Track order by order number ---
     if (orderNumber) {
-      const order = await db.onlineOrder.findUnique({
-        where: { orderNumber },
-      })
-
+      const order = await db.onlineOrder.findUnique({ where: { orderNumber } })
       if (!order) {
         return NextResponse.json({ error: 'Order not found' }, { status: 404 })
       }
-
       const tracking = await db.orderTracking.findMany({
         where: { orderId: order.id },
         orderBy: { createdAt: 'asc' },
       })
-
       return NextResponse.json({
         data: {
           orderNumber: order.orderNumber,
@@ -214,10 +194,7 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    // --- AUTHENTICATED: Get logged-in customer's orders ---
     const customer = await getCurrentCustomer()
-    // FIX 3: same guard here — without it, a session with a missing id would query
-    // customerId: null and accidentally match every guest order
     if (!customer || !customer.id) {
       return NextResponse.json({ error: 'Please login to view your orders' }, { status: 401 })
     }
@@ -227,21 +204,10 @@ export async function GET(req: NextRequest) {
       where: { customerId },
       orderBy: { createdAt: 'desc' },
       select: {
-        id: true,
-        orderNumber: true,
-        status: true,
-        paymentMethod: true,
-        subtotal: true,
-        deliveryFee: true,
-        total: true,
-        deliveryAddress: true,
-        items: true,
-        note: true,
-        createdAt: true,
-        paidAt: true,
-        processedAt: true,
-        shippedAt: true,
-        deliveredAt: true,
+        id: true, orderNumber: true, status: true, paymentMethod: true,
+        subtotal: true, deliveryFee: true, total: true, deliveryAddress: true,
+        items: true, note: true, createdAt: true, paidAt: true,
+        processedAt: true, shippedAt: true, deliveredAt: true,
       },
     })
 
@@ -262,7 +228,8 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// PATCH — update delivery fee or confirm payment (cashier/admin only)
+// PATCH — update delivery fee or status (cashier/admin)
+// When status → CONFIRMED: deduct stock + create Sale + ledger entries
 export async function PATCH(req: NextRequest) {
   try {
     const user = await requireUser()
@@ -284,33 +251,24 @@ export async function PATCH(req: NextRequest) {
       if (isNaN(fee)) {
         return NextResponse.json({ error: 'Invalid delivery fee' }, { status: 400 })
       }
-
       const total = order.subtotal + fee
       const updated = await db.onlineOrder.update({
         where: { orderNumber },
         data: { deliveryFee: fee, total },
       })
-
       return NextResponse.json({
-        data: {
-          orderNumber: updated.orderNumber,
-          deliveryFee: updated.deliveryFee,
-          total: updated.total,
-        },
+        data: { orderNumber: updated.orderNumber, deliveryFee: updated.deliveryFee, total: updated.total },
       })
     }
 
-    // Action: update order status (confirm payment, ship, deliver, etc.)
+    // Action: update order status
     if (action === 'updateStatus') {
       const newStatus = status || order.status
+      const now = new Date()
 
-      // FIX 4: type as the real Prisma input instead of Record<string, unknown> —
-      // Record<string, unknown> is not assignable to Prisma's update data type
+      // Build update data
       const updateData: Prisma.OnlineOrderUpdateInput = { status: newStatus }
       if (note) updateData.note = note
-
-      // Set timestamp fields based on status
-      const now = new Date()
       if (newStatus === 'CONFIRMED' && !order.paidAt) {
         updateData.paidAt = now
         updateData.paymentConfirmedAt = now
@@ -319,14 +277,15 @@ export async function PATCH(req: NextRequest) {
       if (newStatus === 'SHIPPED') updateData.shippedAt = now
       if (newStatus === 'DELIVERED') updateData.deliveredAt = now
 
-      // Use transaction to update order + create ledger entry + update customer balance
+      // ALL logic inside ONE transaction — stock deduction, ledger, Sale record
       const updated = await db.$transaction(async (tx) => {
+        // 1. Update the order
         const updatedOrder = await tx.onlineOrder.update({
           where: { orderNumber },
           data: updateData,
         })
 
-        // Create tracking entry
+        // 2. Create tracking entry
         await tx.orderTracking.create({
           data: {
             orderId: order.id,
@@ -336,11 +295,11 @@ export async function PATCH(req: NextRequest) {
           },
         })
 
-        // If confirming payment — create PAYMENT ledger entry + reduce balance
-        // FIX 5: add && order.customerId, then capture the narrowed string
+        // 3. If CONFIRMING PAYMENT — deduct stock + create Sale + customer ledger
         if (newStatus === 'CONFIRMED' && !order.paidAt && order.customerId) {
           const customerId: string = order.customerId
 
+          // 3a. Customer ledger — PAYMENT entry + reduce balance
           const customerRecord = await tx.customer.findUnique({
             where: { id: customerId },
             select: { currentBalance: true, name: true }
@@ -353,7 +312,7 @@ export async function PATCH(req: NextRequest) {
                 customerId,
                 customerName: customerRecord.name,
                 type: 'PAYMENT',
-                description: `Payment for ${order.orderNumber}`,
+                description: `Payment confirmed for ${order.orderNumber}`,
                 reference: order.orderNumber,
                 referenceId: order.id,
                 debit: 0,
@@ -363,12 +322,80 @@ export async function PATCH(req: NextRequest) {
                 recordedByName: user.username,
               },
             })
-
             await tx.customer.update({
               where: { id: customerId },
               data: { currentBalance: { decrement: order.total } },
             })
           }
+
+          // 3b. DEDUCT STOCK — parse order items and decrement inventory
+          const orderItems = JSON.parse(order.items) as Array<{
+            productId: string
+            productName: string
+            quantity: number
+            price: number
+            subtotal: number
+          }>
+
+          for (const item of orderItems) {
+            const stock = await tx.stock.findUnique({
+              where: { productId: item.productId },
+            })
+
+            if (stock) {
+              const newQty = Math.max(0, stock.quantity - item.quantity)
+              await tx.stock.update({
+                where: { productId: item.productId },
+                data: { quantity: newQty, stockBalance: newQty },
+              })
+
+              // Ledger entry for stock deduction
+              await tx.ledgerEntry.create({
+                data: {
+                  productId: item.productId,
+                  productName: item.productName,
+                  sku: stock.sku,
+                  type: 'SALE',
+                  quantityIn: 0,
+                  quantityOut: item.quantity,
+                  balanceAfter: newQty,
+                  costPrice: stock.costPrice,
+                  sellingPrice: stock.sellingPrice,
+                  referenceType: 'online-order',
+                  referenceId: order.id,
+                  referenceNumber: order.orderNumber,
+                  note: `Online order ${order.orderNumber} - payment confirmed`,
+                  recordedBy: user.id,
+                  recordedByName: user.username,
+                },
+              })
+            }
+          }
+
+          // 3c. Create a Sale record so it appears in Sales History + Reports
+          const counter = await tx.counter.upsert({
+            where: { key: 'invoiceNumber' },
+            update: { seq: { increment: 1 } },
+            create: { key: 'invoiceNumber', seq: 1001 },
+          })
+          const invoiceNumber = `INV-${counter.seq.toString().padStart(5, '0')}`
+
+          await tx.sale.create({
+            data: {
+              invoiceNumber,
+              items: order.items,
+              subtotal: order.subtotal,
+              discount: 0,
+              total: order.total,
+              paymentMode: order.paymentMethod === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
+              customerId: order.customerId,
+              customerName: order.customerName,
+              cashierId: user.id,
+              cashierName: user.username,
+              status: 'COMPLETED',
+              note: `Online order ${order.orderNumber}`,
+            },
+          })
         }
 
         return updatedOrder

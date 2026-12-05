@@ -119,6 +119,8 @@ export default function ShopPage() {
   const [cartOpen, setCartOpen] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
 
+  const [total, setTotal] = React.useState(0)
+
   // Load cart from localStorage
   React.useEffect(() => {
     try {
@@ -185,12 +187,14 @@ export default function ShopPage() {
       })
       .then((data) => {
         setProducts(extractProducts(data))
+        // Read total from the response — handles all API response shapes
+        const d = data as Record<string, unknown>
+        if (typeof d.total === 'number') setTotal(d.total)
+        else if (d.data && typeof d.data === 'object' && typeof (d.data as Record<string, unknown>).total === 'number') {
+          setTotal((d.data as Record<string, unknown>).total as number)
+        }
+        else setTotal(extractProducts(data).length)
       })
-      .catch((e) => {
-        setError(e.message)
-        setProducts([])
-      })
-      .finally(() => setLoading(false))
   }, [activeCategory, search])
 
   const cartCount = cart.reduce((a, c) => a + c.quantity, 0)
@@ -300,7 +304,7 @@ export default function ShopPage() {
       <main className="container mx-auto px-4 py-6">
         <div className="flex items-center justify-between mb-4">
           <p className="text-sm text-muted-foreground">
-            {loading ? 'Loading...' : `${products.length} product${products.length !== 1 ? 's' : ''} found`}
+            {loading ? 'Loading...' : `${total} product${total !== 1 ? 's' : ''} found`}
             {activeCategory && (
               <span className="ml-1">
                 in {categories.find((c) => c.id === activeCategory)?.name || 'category'}
@@ -353,59 +357,71 @@ export default function ShopPage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(i * 0.02, 0.3) }}
                 >
-                  <Card
-                    className="overflow-hidden hover:border-primary/40 transition-colors group cursor-pointer"
-                    onClick={() => inStock && addToCart(p)}
-                  >
-                    <div className="aspect-square bg-muted/30 relative overflow-hidden">
+                  <Card className="overflow-hidden hover:border-primary/40 transition-all group cursor-pointer" onClick={() => inStock && addToCart(p)}>
+                    {/* Larger image with better aspect ratio + zoom on hover */}
+                    <div className="aspect-square bg-muted/20 relative overflow-hidden">
                       {p.image ? (
                         <img
                           src={p.image}
                           alt={p.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                          loading="lazy"
+                          onError={(e) => {
+                            // If image fails to load, show letter avatar fallback
+                            const img = e.currentTarget
+                            img.style.display = 'none'
+                            const parent = img.parentElement
+                            if (parent && !parent.querySelector('.fallback-avatar')) {
+                              const div = document.createElement('div')
+                              div.className = 'fallback-avatar w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-500/15 to-violet-500/15'
+                              div.innerHTML = `<span class="text-3xl font-bold text-primary/60">${p.name.charAt(0).toUpperCase()}</span>`
+                              parent.appendChild(div)
+                            }
+                          }}
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <Package className="h-8 w-8 text-muted-foreground/30" />
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-muted/30 to-muted/10">
+                          <span className="text-3xl font-bold text-muted-foreground/30">
+                            {p.name?.charAt(0).toUpperCase() || '?'}
+                          </span>
                         </div>
                       )}
+                      {/* Out of stock overlay */}
                       {!inStock && (
-                        <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
-                          <Badge variant="secondary" className="text-[10px]">Out of stock</Badge>
+                        <div className="absolute inset-0 bg-background/70 flex items-center justify-center backdrop-blur-sm">
+                          <Badge variant="secondary" className="text-xs">Out of stock</Badge>
+                        </div>
+                      )}
+                      {/* Quick add button on hover (desktop) */}
+                      {inStock && (
+                        <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Button
+                            size="sm"
+                            className="w-full bg-brand-gradient text-white border-0 h-7 text-xs"
+                            onClick={(e) => { e.stopPropagation(); addToCart(p) }}
+                          >
+                            <ShoppingBag className="h-3 w-3 mr-1" /> Quick Add
+                          </Button>
                         </div>
                       )}
                     </div>
                     <CardContent className="p-3">
-                      <div className="text-xs font-medium line-clamp-2 h-8 leading-4">
-                        {p.name}
-                      </div>
+                      <div className="text-xs font-medium line-clamp-2 h-8 leading-4">{p.name}</div>
                       <div className="mt-1.5 flex items-center justify-between">
-                        <div className="text-sm font-bold text-primary">
-                          {formatNGN(price)}
-                        </div>
-                        <div className="flex items-center gap-1">
-                          {inStock ? (
-                            <Badge variant="outline" className="text-[9px] bg-emerald-500/10 text-emerald-600">
-                              {stockQty > 0 ? `${stockQty}` : 'In stock'}
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[9px] bg-rose-500/10 text-rose-500">
-                              0
-                            </Badge>
-                          )}
-                        </div>
+                        <div className="text-sm font-bold text-primary">{formatNGN(getPrice(p))}</div>
+                        {inStock && (
+                          <Badge variant="outline" className="text-[9px] bg-emerald-500/10 text-emerald-600">
+                            {getStockQty(p) > 0 ? `${getStockQty(p)} in stock` : 'In stock'}
+                          </Badge>
+                        )}
                       </div>
                       <Button
                         size="sm"
                         className="w-full mt-2 h-7 text-xs"
                         disabled={!inStock}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          addToCart(p)
-                        }}
+                        onClick={(e) => { e.stopPropagation(); addToCart(p) }}
                       >
-                        <ShoppingBag className="h-3 w-3 mr-1" />
-                        Add
+                        <ShoppingBag className="h-3 w-3 mr-1" /> Add to Cart
                       </Button>
                     </CardContent>
                   </Card>

@@ -39,9 +39,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
+  // Replace the auth check effect with this:
   React.useEffect(() => {
-    refresh()
-  }, [refresh])
+    let retryCount = 0
+    let cancelled = false
+
+    async function checkAuth() {
+      try {
+        const res = await fetch('/api/auth/me')
+        if (cancelled) return
+
+        if (res.ok) {
+          const data = await res.json()
+          setUser(data.data)
+          setLoading(false)
+        } else if (res.status === 401) {
+          // Only set user=null after 2 consecutive failures (network glitch protection)
+          retryCount++
+          if (retryCount >= 2) {
+            setUser(null)
+            setLoading(false)
+          } else {
+            // Retry after 1 second
+            setTimeout(checkAuth, 1000)
+          }
+        } else {
+          // Server error (500, 502, etc.) — don't log out, just retry
+          retryCount++
+          if (retryCount >= 3) {
+            setUser(null)
+            setLoading(false)
+          } else {
+            setTimeout(checkAuth, 1500)
+          }
+        }
+      } catch {
+        // Network error — don't log out, retry
+        retryCount++
+        if (retryCount >= 3) {
+          setUser(null)
+          setLoading(false)
+        } else {
+          setTimeout(checkAuth, 1500)
+        }
+      }
+    }
+
+    checkAuth()
+    return () => { cancelled = true }
+  }, [])
 
   const login = React.useCallback(
     async (emailOrUsername: string, password: string) => {

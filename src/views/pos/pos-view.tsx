@@ -126,7 +126,7 @@ function saveParkedCarts(carts: ParkedCart[]) {
 }
 
 export function POSView() {
-  const {user, logout, permissions } = useAuth()
+  const { user, logout, permissions } = useAuth()
   const router = useRouter()
   const {
     cart, addToCart, updateCartQty, removeFromCart, clearCart,
@@ -167,6 +167,8 @@ export function POSView() {
   // Refs so global hotkeys/scanner always call the freshest closures
   const checkoutRef = React.useRef<() => void>(() => { })
   const addByCodeRef = React.useRef<(code: string, viaScanner?: boolean) => void>(() => { })
+  // Add this state at the top of POSView:
+  const [checkoutInProgress, setCheckoutInProgress] = React.useState(false)
 
   // Discount settings come from the admin Settings module. Refresh on mount,
   // on window focus and every 60s so changes made by an admin propagate to
@@ -468,27 +470,57 @@ export function POSView() {
   function handleCheckoutClick() {
     if (cart.length === 0) { toast.error('Cart is empty'); return }
     if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
-    confirmCheckout(true)
+    confirmCheckout()
   }
 
-  async function confirmCheckout(autoPrint = false) {
+  async function confirmCheckout() {
     if (!user) { toast.error('Session expired'); return }
+    if (checkoutInProgress) return  // ← Prevent double-submit
     if (cart.length === 0) { toast.error('Cart is empty'); return }
-    if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
+
+    setCheckoutInProgress(true)  // ← Lock immediately
     setCheckingOut(true)
+
     try {
-      const items = cart.map((c) => ({ productId: c.productId, quantity: c.quantity, price: c.price, type: c.type, packCount: c.packCount, sellingPricePerPiece: c.sellingPricePerPiece }))
-      const result = await api.post<{ invoiceNumber: string }>('/api/sales', { items, paymentMode: cartPaymentMode, customerId: cartCustomer?.id || undefined, cashierId: user.id, cashierName: user.username, discount: discountAmount })
+      const items = cart.map((c) => ({
+        productId: c.productId,
+        quantity: c.quantity,
+        price: c.price,
+        type: c.type,
+        packCount: c.packCount,
+        sellingPricePerPiece: c.sellingPricePerPiece
+      }))
+
+      const result = await api.post<{ invoiceNumber: string }>('/api/sales', {
+        items,
+        paymentMode: cartPaymentMode,
+        customerId: cartCustomer?.id || undefined,
+        cashierId: user.id,
+        cashierName: user.username,
+        discount: discountAmount
+      })
+
       toast.success(`Sale completed: ${result.invoiceNumber}`)
       setLastInvoice(result.invoiceNumber)
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('grox:lastInvoice', result.invoiceNumber)
-        if (autoPrint) sessionStorage.setItem('grox:autoPrint', '1')
       }
       setShowReceiptPreview(false)
       clearCart()
       setActiveView('receipt')
-    } catch { } finally { setCheckingOut(false) }
+    } catch (e: any) {
+      if (e?.message?.includes('session') || e?.status === 401) {
+        toast.error('Your session expired. Please log in again.')
+      } else if (e?.message?.includes('Network') || e?.message?.includes('connection')) {
+        toast.error('Network error. Please check your internet and try again.')
+      } else {
+        toast.error(e?.message || 'Checkout failed. Please try again.')
+      }
+    } finally {
+      setCheckingOut(false)
+      // Keep locked for 2 seconds after completion to prevent rapid re-click
+      setTimeout(() => setCheckoutInProgress(false), 2000)
+    }
   }
 
   // Keep the F4 hotkey pointed at the freshest checkout closure
@@ -496,7 +528,7 @@ export function POSView() {
     checkoutRef.current = () => {
       if (cart.length === 0) { toast.error('Cart is empty'); return }
       if (cartPaymentMode === 'CREDIT' && !cartCustomer) { toast.error('Customer required for credit'); return }
-      confirmCheckout(true)
+      confirmCheckout()
     }
   })
 
@@ -720,8 +752,16 @@ export function POSView() {
                 {canCheckout && (
                   <div className="flex gap-1.5">
                     <Button variant="outline" onClick={() => setShowReceiptPreview(true)} disabled={cart.length === 0 || checkingOut} className="h-10 px-3 shrink-0" title="Receipt preview"><ReceiptIcon className="h-4 w-4" /></Button>
-                    <Button onClick={handleCheckoutClick} disabled={cart.length === 0 || checkingOut} className="w-full h-10 flex-1">
-                      {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(total)}</>}
+                    <Button
+                      onClick={handleCheckoutClick}
+                      disabled={cart.length === 0 || checkingOut || checkoutInProgress}
+                      className="w-full h-11"
+                    >
+                      {checkingOut || checkoutInProgress ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <><CheckCircle2 className="h-4 w-4" /> Checkout · {formatNGN(total)}</>
+                      )}
                     </Button>
                   </div>
                 )}
@@ -858,8 +898,16 @@ export function POSView() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowReceiptPreview(false)} disabled={checkingOut}>Cancel</Button>
-            <Button onClick={() => confirmCheckout(true)} disabled={checkingOut} className="flex-1">
-              {checkingOut ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Printer className="h-4 w-4" /> Confirm & Print</>}
+            <Button
+              onClick={confirmCheckout}
+              disabled={checkingOut || checkoutInProgress}
+              className="flex-1"
+            >
+              {checkingOut || checkoutInProgress ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <><Printer className="h-4 w-4" /> Confirm & Print</>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
