@@ -41,15 +41,21 @@ interface ProductRow {
   name: string
   sku: string
   barcode: string | null
-  costPrice: number
+  costPrice?: number
   sellingPrice: number
   wholesalePrice: number
-  stockWholesalePrice?: number
+  stockWholesalePrice?: number | null
   wholesalePackSize: number
   currentStock: number
   image: string | null
   isActive: boolean
 }
+
+// PERF: the product grid renders at most this many cards. The catalogue can be
+// 1,700+ products; mounting thousands of framer-motion buttons at once froze
+// the POS UI for seconds on every search. 60 cards fill even large screens —
+// a footer shows the remaining count and nudges the cashier to refine.
+const MAX_GRID_RESULTS = 60
 
 /** Wholesale price actually used by the sale API = the Stock row's price (falls back to product) */
 function effectiveWholesalePrice(p: ProductRow): number {
@@ -241,12 +247,18 @@ export function POSView() {
   const canScan = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_SCAN, permissions)
   const canCheckout = hasPermission(user?.role || 'CASHIER', PERMISSIONS.POS_CHECKOUT, permissions)
 
+  // Search the catalogue for the grid. Debounced 250ms, plus a request-sequence
+  // guard: with a slow link the response of an older keystroke can arrive after
+  // a newer one — without the guard the grid would flicker back to stale
+  // results, which read as "search is broken/slow".
+  const searchReqRef = React.useRef(0)
   React.useEffect(() => {
     setLoadingProducts(true)
+    const seq = ++searchReqRef.current
     const handle = setTimeout(() => {
       api.get<ProductRow[]>('/api/products', { query: { search } })
-        .then((p) => setProducts(p))
-        .finally(() => setLoadingProducts(false))
+        .then((p) => { if (seq === searchReqRef.current) setProducts(p) })
+        .finally(() => { if (seq === searchReqRef.current) setLoadingProducts(false) })
     }, 250)
     return () => clearTimeout(handle)
   }, [search])
@@ -256,12 +268,18 @@ export function POSView() {
   }, [])
 
   // Preload ALL products for instant barcode lookup (no network call per scan).
-  // Refreshed every 60s and on window focus so newly stocked items become
-  // scannable without reloading the POS.
+  // PERF: uses the dedicated /api/products/scan-cache endpoint (only the fields
+  // a scan needs — about half the old payload) and refreshes every 60s ONLY
+  // while the window is visible. The old code re-downloaded the full catalogue
+  // on every focus + every minute even in the background, competing with
+  // searches and checkouts for the database connection pool.
   React.useEffect(() => {
-    const refresh = () => api.get<ProductRow[]>('/api/products').then(res => {
-      setProductCache(Array.isArray(res) ? res : [])
-    }).catch(() => { })
+    const refresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      api.get<ProductRow[]>('/api/products/scan-cache').then(res => {
+        setProductCache(Array.isArray(res) ? res : [])
+      }).catch(() => { })
+    }
     refresh()
     const interval = setInterval(refresh, 60_000)
     window.addEventListener('focus', refresh)
@@ -379,19 +397,42 @@ export function POSView() {
       return
     }
 
-    // 3) Cache not loaded yet — single API fallback
-    if (productCache.length === 0) {
-      api.get<ProductRow[]>('/api/products', { query: { search: query } })
-        .then(res => {
-          const data = Array.isArray(res) ? res : []
-          if (data.length === 1) resolveProductAdd(data[0], viaScanner)
-          else if (data.length > 1) { setPickProducts(data); setPickProductOpen(true) }
-          else toast.error(`No product found for "${query}"`)
-        }).catch(() => { })
-      return
-    }
-    toast.error(`No product found for "${query}"`)
-    setTimeout(() => barcodeRef.current?.focus(), 50)
+    // 3) Not in cache — exact-code lookup on the server (indexed, one row,
+    //    one round trip). Covers codes scanned before the cache refreshed:
+    //    newly stocked items resolve immediately instead of running the old
+    //    full-catalogue search fallback (seconds over a remote DB).
+    api.get<ProductRow | null>('/api/products/lookup', { query: { code: query }, silentError: true })
+      .then((found) => {
+        if (found) {
+          // Cache missed it — refresh the cache in the background so the next
+          // scan of the same item resolves locally again.
+          api.get<ProductRow[]>('/api/products/scan-cache', { silentError: true })
+            .then((res) => { if (Array.isArray(res)) setProductCache(res) })
+            .catch(() => { })
+          resolveProductAdd(found, viaScanner)
+          if (!viaScanner) setTimeout(() => barcodeRef.current?.focus(), 50)
+          return
+        }
+        // 4) Not an exact code anywhere. If the cache is empty (very first
+        //    moments after opening the POS) fall back to the fuzzy search API;
+        //    otherwise it is genuinely not found.
+        if (productCache.length === 0) {
+          api.get<ProductRow[]>('/api/products', { query: { search: query }, silentError: true })
+            .then(res => {
+              const data = Array.isArray(res) ? res : []
+              if (data.length === 1) resolveProductAdd(data[0], viaScanner)
+              else if (data.length > 1) { setPickProducts(data); setPickProductOpen(true) }
+              else toast.error(`No product found for "${query}"`)
+            }).catch(() => { })
+          return
+        }
+        toast.error(`No product found for "${query}"`)
+        setTimeout(() => barcodeRef.current?.focus(), 50)
+      })
+      .catch(() => {
+        toast.error(`Lookup failed — try again`)
+        setTimeout(() => barcodeRef.current?.focus(), 50)
+      })
   }
   // Keep the global scanner capture pointed at the freshest lookup closure
   React.useEffect(() => { addByCodeRef.current = addByCode })
@@ -631,33 +672,44 @@ export function POSView() {
                   ) : products.length === 0 ? (
                     <div className="text-center py-10 text-sm text-muted-foreground">No products match your search.</div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                      {products.map((p) => {
-                        const Icon = getProductIcon(p.name)
-                        return (
-                          <motion.button key={p.id} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
-                            onClick={() => resolveProductAdd(p)}
-                            className="text-left group relative rounded-lg border border-border/40 bg-card hover:border-primary/40 hover:bg-accent/30 transition-all p-3 overflow-hidden">
-                            {/* Product icon */}
-                            <div className="aspect-square rounded-md bg-muted/40 mb-2 overflow-hidden flex items-center justify-center">
-                              {p.image ? (
-                                <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
-                              ) : (
-                                <Icon className="h-8 w-8 text-primary/40" />
+                    <>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                        {products.slice(0, MAX_GRID_RESULTS).map((p) => {
+                          const Icon = getProductIcon(p.name)
+                          return (
+                            <motion.button key={p.id} whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}
+                              onClick={() => resolveProductAdd(p)}
+                              className="text-left group relative rounded-lg border border-border/40 bg-card hover:border-primary/40 hover:bg-accent/30 transition-all p-3 overflow-hidden">
+                              {/* Product icon */}
+                              <div className="aspect-square rounded-md bg-muted/40 mb-2 overflow-hidden flex items-center justify-center">
+                                {p.image ? (
+                                  <img src={p.image} alt={p.name} className="w-full h-full object-cover" />
+                                ) : (
+                                  <Icon className="h-8 w-8 text-primary/40" />
+                                )}
+                              </div>
+                              <div className="text-xs font-medium line-clamp-2 mb-1">{p.name}</div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-sm font-semibold text-primary">{formatNGN(p.sellingPrice)}</span>
+                                <Badge variant="outline" className="text-[10px] font-mono">{p.currentStock}</Badge>
+                              </div>
+                              {p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice && (
+                                <div className="mt-1 text-[10px] text-emerald-500">Wholesale: {formatNGN(p.wholesalePrice)}/pc (pack of {p.wholesalePackSize})</div>
                               )}
-                            </div>
-                            <div className="text-xs font-medium line-clamp-2 mb-1">{p.name}</div>
-                            <div className="flex items-center justify-between">
-                              <span className="text-sm font-semibold text-primary">{formatNGN(p.sellingPrice)}</span>
-                              <Badge variant="outline" className="text-[10px] font-mono">{p.currentStock}</Badge>
-                            </div>
-                            {p.wholesalePackSize > 1 && p.wholesalePrice > 0 && p.wholesalePrice < p.sellingPrice && (
-                              <div className="mt-1 text-[10px] text-emerald-500">Wholesale: {formatNGN(p.wholesalePrice)}/pc (pack of {p.wholesalePackSize})</div>
-                            )}
-                          </motion.button>
-                        )
-                      })}
-                    </div>
+                            </motion.button>
+                          )
+                        })}
+                      </div>
+                      {/* PERF: rendering the whole catalogue (1,700+ animated
+                          cards) froze the POS for seconds. Show the first
+                          MAX_GRID_RESULTS cards and tell the cashier the rest
+                          are still there — type more to narrow down. */}
+                      {products.length > MAX_GRID_RESULTS && (
+                        <div className="text-center text-[11px] text-muted-foreground py-3">
+                          Showing first {MAX_GRID_RESULTS} of {products.length} products — keep typing to narrow down (scans always work).
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </CardContent>

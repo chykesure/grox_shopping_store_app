@@ -138,6 +138,21 @@ export async function requireUser(): Promise<SafeUser> {
   return user
 }
 
+// PERF: every authenticated API call used to hit the Role table (a DB round
+// trip) just to resolve permissions. Roles change rarely, so they are cached
+// in-process for a short TTL. On remote Postgres this removes one network
+// round trip from EVERY authenticated request — noticeable on search/scan
+// endpoints where the cashier fires requests in quick succession. The roles
+// API calls invalidateRoleCache() on write, so edits apply immediately; the
+// TTL is only a safety net for role changes made outside this process.
+const ROLE_PERM_TTL_MS = 30_000
+const rolePermCache = new Map<string, { at: number; permissions: string[] | null }>()
+
+export function invalidateRoleCache(name?: string) {
+  if (name === undefined) rolePermCache.clear()
+  else rolePermCache.delete(name)
+}
+
 export async function userHasPermission(user: SafeUser, permission: string): Promise<boolean> {
   // SUPER_ADMIN always has full access — a stale/legacy DB Role row must never
   // be able to lock the super admin out of the system.
@@ -145,9 +160,15 @@ export async function userHasPermission(user: SafeUser, permission: string): Pro
   // Check DB-stored role permissions first (RBAC override)
   let effectivePermissions: string[] | null = null
   try {
-    const dbRole = await db.role.findUnique({ where: { name: user.role } })
-    if (dbRole) {
-      try { effectivePermissions = JSON.parse(dbRole.permissions) as string[] } catch {}
+    const cached = rolePermCache.get(user.role)
+    if (cached && Date.now() - cached.at < ROLE_PERM_TTL_MS) {
+      effectivePermissions = cached.permissions
+    } else {
+      const dbRole = await db.role.findUnique({ where: { name: user.role } })
+      if (dbRole) {
+        try { effectivePermissions = JSON.parse(dbRole.permissions) as string[] } catch {}
+      }
+      rolePermCache.set(user.role, { at: Date.now(), permissions: effectivePermissions })
     }
   } catch {}
   if (effectivePermissions !== null) {

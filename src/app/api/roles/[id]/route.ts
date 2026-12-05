@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { requirePermission } from '@/lib/auth'
+import { requirePermission, invalidateRoleCache } from '@/lib/auth'
 import { PERMISSIONS } from '@/lib/constants'
 import { ok, fail, mapErr } from '@/lib/api'
 
@@ -23,6 +23,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
     }
     if (Object.keys(data).length === 0) return fail('No fields to update', 400)
     const updated = await db.role.update({ where: { id }, data })
+    invalidateRoleCache(updated.name) // permission edits apply immediately to cached lookups
     return ok({ id: updated.id, name: updated.name, permissions: JSON.parse(updated.permissions) as string[] })
   } catch (e) { return mapErr(e) }
 }
@@ -37,6 +38,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     const userCount = await db.user.count({ where: { role: role.name } })
     if (userCount > 0) return fail(`Cannot delete role with ${userCount} users`, 400)
     await db.role.delete({ where: { id } })
+    invalidateRoleCache(role.name)
     return ok({ id, deleted: true })
   } catch (e) { return mapErr(e) }
 }

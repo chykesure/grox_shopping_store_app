@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
-import { requirePermission } from '@/lib/auth'
+import { requirePermission, invalidateRoleCache } from '@/lib/auth'
 import { PERMISSIONS, ROLE_PERMISSIONS } from '@/lib/constants'
 import { ok, fail, mapErr } from '@/lib/api'
 
@@ -43,6 +43,7 @@ export async function POST(req: NextRequest) {
       update: { permissions: JSON.stringify(permissions) },
       create: { name, permissions: JSON.stringify(permissions) },
     })
+    invalidateRoleCache(role.name) // permission edits apply immediately to cached lookups
     const userCount = await db.user.count({ where: { role: name } })
     return ok({ id: role.id, name: role.name, permissions, isSystem: ['CASHIER','MANAGER','ADMIN','SUPER_ADMIN'].includes(role.name), isCustom: !['CASHIER','MANAGER','ADMIN','SUPER_ADMIN'].includes(role.name), userCount })
   } catch (e) { return mapErr(e) }

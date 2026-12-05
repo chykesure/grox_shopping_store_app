@@ -52,6 +52,16 @@ function productHaystack(
   return `${p.name} ${p.sku} ${p.barcode ?? ''} ${categoryName}`.toLowerCase()
 }
 
+// PERF: hard cap on how many matches we hydrate with full rows + stock.
+// The old fuzzy path fetched EVERY product + EVERY stock row from the DB on
+// every keystroke, then serialized every match — over a remote database
+// (Supabase/Postgres) that shipped megabytes per search and made the POS take
+// 5+ seconds. Matching still covers the WHOLE catalogue (total stays exact);
+// only the heavyweight hydration of matched rows is capped. The POS grid
+// renders at most 60 cards, so 200 hydrated matches is far beyond what any
+// screen can show.
+const MAX_HYDRATED_MATCHES = 200
+
 function serialize(p: ProductRow, s: StockMini | undefined) {
   return {
     id: p.id,
@@ -110,7 +120,7 @@ export async function GET(req: NextRequest) {
     if (tokens.length === 0) {
       // ---- No search text: efficient SQL paths (unchanged behavior) ----
       if (usePagination) {
-        const [products, total, stocks] = await Promise.all([
+        const [products, total] = await Promise.all([
           db.product.findMany({
             where: prismaWhere,
             orderBy: { name: 'asc' },
@@ -118,8 +128,14 @@ export async function GET(req: NextRequest) {
             take: limit,
           }),
           db.product.count({ where: prismaWhere }),
-          db.stock.findMany(),
         ])
+        // PERF: only fetch stock rows for THIS page's products — the old code
+        // pulled the entire Stock table (1,700+ rows over the network) to
+        // enrich 50 products.
+        const pageIds = products.map((p) => p.id)
+        const stocks = pageIds.length > 0
+          ? await db.stock.findMany({ where: { productId: { in: pageIds } } })
+          : []
         const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
         const totalPages = Math.max(1, Math.ceil(total / limit))
         return ok({
@@ -145,32 +161,54 @@ export async function GET(req: NextRequest) {
     // ANY order ("milk peak" works too), and it also matches the CATEGORY
     // name (typing "drinks" lists every drink). Every whitespace-separated
     // word must appear somewhere in name / sku / barcode / category name.
-    // Matching runs in JS after a broad fetch so results are IDENTICAL on
-    // SQLite (local desktop) and PostgreSQL/Supabase — on Postgres a plain
-    // Prisma `contains` is case-sensitive, while on SQLite `mode:
-    // 'insensitive'` is unsupported, so doing it here avoids both traps.
-    const [allProducts, stocks, categories] = await Promise.all([
-      db.product.findMany({ where: prismaWhere, orderBy: { name: 'asc' } }),
-      db.stock.findMany(),
-      db.category.findMany(),
-    ])
-    const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
-    const catNames = new Map(categories.map((c) => [c.id, c.name]))
-    const matched = allProducts.filter((p) => {
+    // Matching runs in JS so results are IDENTICAL on SQLite (local desktop)
+    // and PostgreSQL/Supabase — on Postgres a plain Prisma `contains` is
+    // case-sensitive, while on SQLite `mode: 'insensitive'` is unsupported,
+    // so doing it here avoids both traps.
+    //
+    // PERF: only the five slim columns needed for matching are fetched first
+    // (~100 KB from a remote DB instead of the whole 1 MB+ catalogue), the
+    // token filter runs on those, and ONLY the matched rows are then hydrated
+    // with full fields + their stock rows (capped at MAX_HYDRATED_MATCHES).
+    // The old path pulled every Product, every Stock and every Category row
+    // over the network per keystroke — that alone was seconds on Supabase.
+    const candidates = await db.product.findMany({
+      where: prismaWhere,
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, sku: true, barcode: true, categoryId: true },
+    })
+    const catNamesRows = candidates.some((p) => p.categoryId)
+      ? await db.category.findMany({ select: { id: true, name: true } })
+      : []
+    const catNames = new Map(catNamesRows.map((c) => [c.id, c.name]))
+    const matchedIds: string[] = []
+    for (const p of candidates) {
       const hay = productHaystack(
-        p as unknown as ProductRow,
+        p as unknown as Pick<ProductRow, 'name' | 'sku' | 'barcode'>,
         p.categoryId ? catNames.get(p.categoryId) || '' : '',
       )
-      return tokens.every((t) => hay.includes(t))
-    })
+      if (tokens.every((t) => hay.includes(t))) matchedIds.push(p.id)
+    }
+    const total = matchedIds.length
+
+    // Hydrate only what we will actually return — capped for the flat path,
+    // exactly one page for the paginated path.
+    const wantedIds = usePagination
+      ? matchedIds.slice((page - 1) * limit, page * limit)
+      : matchedIds.slice(0, MAX_HYDRATED_MATCHES)
+
+    const [products, stocks] = wantedIds.length > 0
+      ? await Promise.all([
+          db.product.findMany({ where: { id: { in: wantedIds } }, orderBy: { name: 'asc' } }),
+          db.stock.findMany({ where: { productId: { in: wantedIds } } }),
+        ])
+      : [[], []]
+    const stockMap = new Map(stocks.map((s) => [s.productId, s as unknown as StockMini]))
 
     if (usePagination) {
-      const total = matched.length
       const totalPages = Math.max(1, Math.ceil(total / limit))
       return ok({
-        items: matched
-          .slice((page - 1) * limit, page * limit)
-          .map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
+        items: products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))),
         total,
         page,
         limit,
@@ -178,7 +216,7 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    return ok(matched.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))))
+    return ok(products.map((p) => serialize(p as unknown as ProductRow, stockMap.get(p.id))))
   } catch (e) {
     return mapErr(e)
   }

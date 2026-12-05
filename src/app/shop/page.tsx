@@ -171,6 +171,12 @@ export default function ShopPage() {
 
   // Fetch products using fetch() directly — no api.get wrapper confusion
   React.useEffect(() => {
+    // AbortController: while the shopper types, several requests end up in
+    // flight. Without an abort, a SLOWER older response can land after a
+    // newer one and overwrite it — on a slow server that looked like "search
+    // shows the wrong/stale products and takes forever". Aborting the previous
+    // request on every new keystroke guarantees only the latest search wins.
+    const controller = new AbortController()
     setLoading(true)
     setError(null)
 
@@ -180,7 +186,7 @@ export default function ShopPage() {
     params.set('limit', '100')
     const url = `/api/shop/products${params.toString() ? '?' + params.toString() : ''}`
 
-    fetch(url)
+    fetch(url, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`API returned ${r.status}`)
         return r.json()
@@ -194,7 +200,16 @@ export default function ShopPage() {
           setTotal((d.data as Record<string, unknown>).total as number)
         }
         else setTotal(extractProducts(data).length)
+        setLoading(false)
       })
+      .catch((err: unknown) => {
+        // Aborted requests are expected while typing — not errors.
+        if ((err as Error)?.name === 'AbortError') return
+        setError('Could not load products. Please check your connection and try again.')
+        setLoading(false)
+      })
+
+    return () => controller.abort()
   }, [activeCategory, search])
 
   const cartCount = cart.reduce((a, c) => a + c.quantity, 0)
@@ -316,7 +331,10 @@ export default function ShopPage() {
           )}
         </div>
 
-        {loading ? (
+        {/* Full skeleton ONLY while there is nothing to show yet. During a new
+            search the current grid stays on screen — re-mounting every product
+            card per keystroke made the shop feel slower than it is. */}
+        {loading && products.length === 0 ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
             {[...Array(12)].map((_, i) => (
               <div key={i} className="aspect-square rounded-lg bg-muted/40 animate-pulse" />
