@@ -63,7 +63,7 @@ interface Category {
 const PAGE_SIZE = 20
 
 export function ProductsView() {
-  const {user, permissions } = useAuth()
+  const { user, permissions } = useAuth()
   const canView = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_VIEW, permissions)
   const canManage = hasPermission(user?.role || 'CASHIER', PERMISSIONS.PRODUCTS_MANAGE, permissions)
   const [tab, setTab] = React.useState('all')
@@ -391,11 +391,34 @@ function ProductForm({ onSaved, onCancel, initial }: {
   function onImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+    if (!file.type.startsWith('image/')) { toast.error('Please choose an image file'); return }
     if (file.size > 50 * 1024 * 1024) {
       toast.error('Image too large (max 50 MB)'); return
     }
+    // Downscale before storing — raw phone photos (up to 50 MB) are stored as
+    // base64 in the DB and make the shop page slow to load. A 512 px JPEG/PNG
+    // is plenty for product cards and keeps the payload a few KB.
     const reader = new FileReader()
-    reader.onloadend = () => setImage(reader.result as string)
+    reader.onloadend = () => {
+      const dataUrl = reader.result as string
+      const img = document.createElement('img')
+      img.onload = () => {
+        try {
+          const MAX = 512
+          const scale = Math.min(1, MAX / Math.max(img.width, img.height))
+          if (scale >= 1 && file.size <= 300 * 1024) { setImage(dataUrl); return }
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(img.width * scale))
+          canvas.height = Math.max(1, Math.round(img.height * scale))
+          const ctx = canvas.getContext('2d')
+          if (!ctx) { setImage(dataUrl); return }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          setImage(file.type === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.82))
+        } catch { setImage(dataUrl) }
+      }
+      img.onerror = () => setImage(dataUrl)
+      img.src = dataUrl
+    }
     reader.readAsDataURL(file)
   }
 

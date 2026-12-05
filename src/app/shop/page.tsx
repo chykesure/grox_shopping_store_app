@@ -376,13 +376,13 @@ export default function ShopPage() {
                   transition={{ delay: Math.min(i * 0.02, 0.3) }}
                 >
                   <Card className="overflow-hidden hover:border-primary/40 transition-all group cursor-pointer" onClick={() => inStock && addToCart(p)}>
-                    {/* Larger image with better aspect ratio + zoom on hover */}
-                    <div className="aspect-square bg-muted/20 relative overflow-hidden">
+                    {/* Product image — object-contain so uploaded photos are never cropped or stretched */}
+                    <div className="aspect-square bg-background relative overflow-hidden">
                       {p.image ? (
                         <img
                           src={p.image}
                           alt={p.name}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110"
+                          className="w-full h-full object-contain p-2 transition-transform duration-300 group-hover:scale-110"
                           loading="lazy"
                           onError={(e) => {
                             // If image fails to load, show letter avatar fallback
@@ -470,9 +470,9 @@ export default function ShopPage() {
                 <>
                   {cart.map((item) => (
                     <div key={item.productId} className="flex items-center gap-3 rounded-lg border p-2">
-                      <div className="h-12 w-12 rounded bg-muted/30 overflow-hidden shrink-0">
+                      <div className="h-12 w-12 rounded bg-background border border-border/40 overflow-hidden shrink-0">
                         {item.image ? (
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                          <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center">
                             <Package className="h-5 w-5 text-muted-foreground/40" />

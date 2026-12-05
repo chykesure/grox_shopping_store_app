@@ -50,14 +50,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return
 
         if (res.ok) {
-          const data = await res.json()
-          setUser(data.data)
+          const json = await res.json()
+          if (cancelled) return
+          setUser(json.data ?? null)
+          // CRITICAL: permissions must be set here too — same as refresh().
+          // This effect used to set only the user, so after every page reload
+          // permissions stayed null and every view fell back to the hardcoded
+          // role defaults, making role overrides saved in Roles & Permissions
+          // look "not effective" (e.g. POS access granted to a role still
+          // showed "You don't have permission").
+          setPermissions(Array.isArray(json.permissions) ? json.permissions : null)
           setLoading(false)
         } else if (res.status === 401) {
           // Only set user=null after 2 consecutive failures (network glitch protection)
           retryCount++
           if (retryCount >= 2) {
             setUser(null)
+            setPermissions(null)
             setLoading(false)
           } else {
             // Retry after 1 second
@@ -68,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           retryCount++
           if (retryCount >= 3) {
             setUser(null)
+            setPermissions(null)
             setLoading(false)
           } else {
             setTimeout(checkAuth, 1500)
@@ -78,6 +88,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         retryCount++
         if (retryCount >= 3) {
           setUser(null)
+          setPermissions(null)
           setLoading(false)
         } else {
           setTimeout(checkAuth, 1500)

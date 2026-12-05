@@ -258,17 +258,15 @@ export default function CheckoutPage() {
                   <div className="flex gap-2 mb-4 p-1 rounded-lg bg-muted/40">
                     <button
                       onClick={() => setAuthMode('login')}
-                      className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                        authMode === 'login' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                      }`}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${authMode === 'login' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
+                        }`}
                     >
                       <LogIn className="h-3.5 w-3.5" /> Login
                     </button>
                     <button
                       onClick={() => setAuthMode('register')}
-                      className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                        authMode === 'register' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
-                      }`}
+                      className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors ${authMode === 'register' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
+                        }`}
                     >
                       <UserPlus className="h-3.5 w-3.5" /> Register
                     </button>
@@ -402,11 +400,10 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('BANK_TRANSFER')}
-                          className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors ${
-                            paymentMethod === 'BANK_TRANSFER'
+                          className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors ${paymentMethod === 'BANK_TRANSFER'
                               ? 'border-primary bg-primary/5'
                               : 'border-input hover:bg-muted/40'
-                          }`}
+                            }`}
                         >
                           <Landmark className="h-5 w-5 text-muted-foreground" />
                           <div className="text-left flex-1">
@@ -423,11 +420,10 @@ export default function CheckoutPage() {
                         <button
                           type="button"
                           onClick={() => setPaymentMethod('CASH')}
-                          className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors ${
-                            paymentMethod === 'CASH'
+                          className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-colors ${paymentMethod === 'CASH'
                               ? 'border-primary bg-primary/5'
                               : 'border-input hover:bg-muted/40'
-                          }`}
+                            }`}
                         >
                           <Banknote className="h-5 w-5 text-muted-foreground" />
                           <div className="text-left flex-1">
@@ -481,9 +477,9 @@ export default function CheckoutPage() {
                 <div className="space-y-3 mb-4">
                   {cart.map((item) => (
                     <div key={item.productId} className="flex items-center gap-3">
-                      <div className="h-12 w-12 rounded bg-muted/30 overflow-hidden shrink-0">
+                      <div className="h-12 w-12 rounded bg-background border border-border/40 overflow-hidden shrink-0">
                         {item.image ? (
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                          <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center">
                             <Package className="h-5 w-5 text-muted-foreground/40" />

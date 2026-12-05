@@ -5,16 +5,20 @@ import { PERMISSIONS } from '@/lib/constants'
 import { ok, mapErr } from '@/lib/api'
 import type { SaleItem } from '@/lib/types'
 
-interface Params {}
+interface Params { }
 
 function periodRange(period: string): { start: Date; end: Date; prevStart: Date; prevEnd: Date; label: string } {
   const end = new Date(); const start = new Date(); let label = 'Today'
   switch (period) {
-    case 'today': start.setHours(0,0,0,0); label = 'Today'; break
-    case 'week': start.setDate(start.getDate()-6); start.setHours(0,0,0,0); label = 'Last 7 days'; break
-    case 'month': start.setMonth(start.getMonth()-1); start.setHours(0,0,0,0); label = 'Last 30 days'; break
-    case 'year': start.setFullYear(start.getFullYear()-1); start.setHours(0,0,0,0); label = 'Last 12 months'; break
-    default: start.setFullYear(2020,0,1); label = 'All time'; break
+    case 'today': start.setHours(0, 0, 0, 0); label = 'Today'; break
+    case 'week': start.setDate(start.getDate() - 6); start.setHours(0, 0, 0, 0); label = 'Last 7 days'; break
+    // 'month' = the current calendar month, starting on the 1st (e.g. Dec 1 when in December)
+    case 'month': start.setDate(1); start.setHours(0, 0, 0, 0); label = 'This month'; break
+    // '2months' = from the 1st of the previous month up to now (matches the Reports page)
+    // NOTE: setDate(1) must run BEFORE setMonth — otherwise Mar 31 -> Feb 31 overflows
+    case '2months': start.setDate(1); start.setMonth(start.getMonth() - 1); start.setHours(0, 0, 0, 0); label = 'Last 2 months'; break
+    case 'year': start.setFullYear(start.getFullYear() - 1); start.setHours(0, 0, 0, 0); label = 'Last 12 months'; break
+    default: start.setFullYear(2020, 0, 1); label = 'All time'; break
   }
   const prevEnd = new Date(start); const span = end.getTime() - start.getTime()
   const prevStart = new Date(start.getTime() - span)
@@ -42,9 +46,9 @@ export async function GET(req: NextRequest, _params: Params) {
     for (const s of sales) {
       if (s.status !== 'COMPLETED' && s.status !== 'PARTIALLY_RETURNED') continue
       totalSales += Number(s.total); totalDiscount += Number(s.discount); txns++
-      const d = new Date(s.createdAt); const dayKey = d.toISOString().slice(0,10)
+      const d = new Date(s.createdAt); const dayKey = d.toISOString().slice(0, 10)
       const hour = d.getHours(); const dow = d.getDay()
-      let items: SaleItem[] = []; try { items = JSON.parse(s.items) as SaleItem[] } catch {}
+      let items: SaleItem[] = []; try { items = JSON.parse(s.items) as SaleItem[] } catch { }
       let saleCost = 0
       for (const it of items) {
         const cp = Number(costMap.get(it.productId)?.costPrice || 0); const lineCost = cp * Number(it.quantity)
@@ -71,20 +75,21 @@ export async function GET(req: NextRequest, _params: Params) {
     const salesGrowth = prevTotalSales > 0 ? ((totalSales - prevTotalSales) / prevTotalSales) * 100 : 0
     const txnGrowth = prevTxns > 0 ? ((txns - prevTxns) / prevTxns) * 100 : 0
     const daily = Array.from(dailyMap.entries()).map(([date, v]) => ({ date, ...v, margin: v.sales > 0 ? (v.profit / v.sales) * 100 : 0 })).sort((a, b) => (a.date < b.date ? -1 : 1))
-    const hourBuckets = hourMap.map((h, i) => ({ hour: i, label: `${i.toString().padStart(2,'0')}:00`, sales: h.sales, txns: h.txns, profit: h.profit }))
-    const dowLabels = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']
-    const dowBuckets = dowMap.map((d, i) => ({ day: i, label: dowLabels[i], short: dowLabels[i].slice(0,3), sales: d.sales, txns: d.txns, profit: d.profit }))
-    const profitLeaders = Array.from(productAgg.values()).sort((a, b) => b.profit - a.profit).slice(0, 10).map((p, i) => ({ rank: i+1, name: p.name, qty: p.qty, revenue: p.revenue, cost: p.cost, profit: p.profit, margin: p.revenue > 0 ? (p.profit / p.revenue) * 100 : 0 }))
+    const hourBuckets = hourMap.map((h, i) => ({ hour: i, label: `${i.toString().padStart(2, '0')}:00`, sales: h.sales, txns: h.txns, profit: h.profit }))
+    const dowLabels = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    const dowBuckets = dowMap.map((d, i) => ({ day: i, label: dowLabels[i], short: dowLabels[i].slice(0, 3), sales: d.sales, txns: d.txns, profit: d.profit }))
+    const profitLeaders = Array.from(productAgg.values()).sort((a, b) => b.profit - a.profit).slice(0, 10).map((p, i) => ({ rank: i + 1, name: p.name, qty: p.qty, revenue: p.revenue, cost: p.cost, profit: p.profit, margin: p.revenue > 0 ? (p.profit / p.revenue) * 100 : 0 }))
     const revenueLeaders = Array.from(productAgg.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 20)
     const totalRevenueAll = revenueLeaders.reduce((a, p) => a + p.revenue, 0)
     let cumulative = 0
-    const pareto = revenueLeaders.map((p, i) => { cumulative += p.revenue; return { rank: i+1, name: p.name, revenue: p.revenue, cumulativePct: totalRevenueAll > 0 ? (cumulative / totalRevenueAll) * 100 : 0 } })
+    const pareto = revenueLeaders.map((p, i) => { cumulative += p.revenue; return { rank: i + 1, name: p.name, revenue: p.revenue, cumulativePct: totalRevenueAll > 0 ? (cumulative / totalRevenueAll) * 100 : 0 } })
     const peakHour = hourBuckets.reduce((a, b) => (b.sales > a.sales ? b : a), hourBuckets[0])
     const peakDow = dowBuckets.reduce((a, b) => (b.sales > a.sales ? b : a), dowBuckets[0])
-    const bestMarginProduct = Array.from(productAgg.values()).filter(p => p.revenue > 1000).sort((a, b) => (b.revenue > 0 ? b.profit/b.revenue : 0) - (a.revenue > 0 ? a.profit/a.revenue : 0))[0]
-    return ok({ label, period, dateRange: { start: start.toISOString(), end: end.toISOString() }, generatedAt: new Date().toISOString(),
+    const bestMarginProduct = Array.from(productAgg.values()).filter(p => p.revenue > 1000).sort((a, b) => (b.revenue > 0 ? b.profit / b.revenue : 0) - (a.revenue > 0 ? a.profit / a.revenue : 0))[0]
+    return ok({
+      label, period, dateRange: { start: start.toISOString(), end: end.toISOString() }, generatedAt: new Date().toISOString(),
       hero: { netSales, grossProfit, profitMargin, avgOrder, salesGrowth, txnGrowth, prevTotalSales, prevTxns },
-      waterfall: [{ label: 'Gross Sales', value: totalSales, type: 'positive' },{ label: 'Returns', value: -totalReturns, type: 'negative' },{ label: 'COGS', value: -totalCost, type: 'negative' },{ label: 'Gross Profit', value: grossProfit, type: 'result' }],
+      waterfall: [{ label: 'Gross Sales', value: totalSales, type: 'positive' }, { label: 'Returns', value: -totalReturns, type: 'negative' }, { label: 'COGS', value: -totalCost, type: 'negative' }, { label: 'Gross Profit', value: grossProfit, type: 'result' }],
       secondary: { totalCost, totalReturns, totalDiscount, returnRate, totalTransactions: txns, totalItemsSold, uniqueProducts: productAgg.size, bestMarginProduct: bestMarginProduct ? { name: bestMarginProduct.name, margin: (bestMarginProduct.profit / bestMarginProduct.revenue) * 100, profit: bestMarginProduct.profit } : null },
       daily, hourly: hourBuckets, peakHour, dayOfWeek: dowBuckets, peakDow, profitLeaders, pareto,
     })
